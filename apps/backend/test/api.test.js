@@ -66,10 +66,21 @@ test('health responde con db y storage', async () => {
   assert.deepEqual(r.json, { ok: true, db: true, storage: true });
 });
 
-test('seed: menú público vacío (los ejemplos están ocultos y sin precio)', async () => {
+test('seed: el menú trae el catálogo completo (promociones ocultas, sin platillos de ejemplo)', async () => {
   const r = await api('/api/menu');
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json.categorias, []);
+  const cats = r.json.categorias;
+  assert.deepEqual(cats.map((c) => c.nombre), ['Burgers', 'Hot Dogs', 'Snacks', 'Nachos', 'Papas', 'Burritos',
+    'Comida Mexicana', 'Tortas', 'Sushi', 'Charolas, Teriyaki y más...', 'Mariscos'], 'reutiliza Burgers/Hot Dogs y oculta Promociones');
+  const todos = cats.flatMap((c) => c.platillos);
+  assert.equal(todos.length, 244);
+  assert.equal(cats[0].platillos[0].nombre, 'Hamburguesa Sencilla');
+  assert.equal(cats[0].platillos[0].precio, 135);
+  assert.ok(todos.every((d) => d.precio > 0));
+  assert.ok(!todos.some((d) => /de ejemplo/.test(d.nombre)));
+  assert.equal(new Set(cats.find((c) => c.nombre === 'Sushi').platillos.map((d) => d.nombre)).size, 37, 'sin nombres repetidos');
+  const ocultas = await query("SELECT count(*)::int AS n FROM platillos p JOIN categorias c ON c.id = p.categoria_id WHERE c.nombre = 'Promociones' AND NOT p.activo");
+  assert.equal(ocultas.rows[0].n, 4);
   const adm = await api('/api/settings');
   assert.equal(adm.json.nombre, 'Los Plebes de la Once', 'la migración 002 actualiza el nombre');
   assert.equal(adm.json.telefono, '686 202 9161');
@@ -118,10 +129,9 @@ test('platillos: no se puede publicar sin precio; con precio sí', async () => {
   assert.equal(neg.status, 400);
 
   const menu = (await api('/api/menu')).json.categorias;
-  assert.equal(menu.length, 1);
-  assert.equal(menu[0].nombre, 'Burgers');
-  assert.equal(menu[0].platillos[0].nombre, 'Clásica');
-  assert.equal(menu[0].platillos[0].imagen_url, null);
+  const clasica = menu.find((c) => c.nombre === 'Burgers').platillos.find((d) => d.id === ok.json.id);
+  assert.equal(clasica.nombre, 'Clásica');
+  assert.equal(clasica.imagen_url, null);
 });
 
 test('imagen: sube, se reencoda a webp, y se borra al reemplazar', async () => {
@@ -136,7 +146,7 @@ test('imagen: sube, se reencoda a webp, y se borra al reemplazar', async () => {
   assert.equal(s3.puts.length, 2, 'imagen grande + miniatura');
   assert.ok(s3.puts[0].size < png.length);
   assert.ok(s3.puts[1].size < s3.puts[0].size, 'la miniatura pesa menos');
-  const menuImg = (await api('/api/menu')).json.categorias[0].platillos[0];
+  const menuImg = (await api('/api/menu')).json.categorias[0].platillos.find((d) => d.id === burger.platillo.id);
   assert.equal(menuImg.imagen_thumb_url, j.imagen_thumb_url);
 
   const form2 = new FormData();
@@ -210,7 +220,7 @@ test('pedidos: validaciones y platillos no disponibles', async () => {
   await api(`/api/admin/platillos/${burger.platillo.id}`, { method: 'PUT', auth: true,
     body: { categoria_id: burger.id, nombre: 'Clásica', precio: 89.5, activo: true, agotado: true } });
   assert.equal((await api('/api/orders', { method: 'POST', body: ok })).status, 409);
-  assert.equal((await api('/api/menu')).json.categorias.find((c) => c.nombre === 'Burgers').platillos[0].agotado, true);
+  assert.equal((await api('/api/menu')).json.categorias.find((c) => c.nombre === 'Burgers').platillos.find((d) => d.id === burger.platillo.id).agotado, true);
 });
 
 test('cancelar un pedido lo saca de las ventas de hoy', async () => {
