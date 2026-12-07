@@ -26,6 +26,7 @@ Object.assign(process.env, {
   S3_ACCESS_KEY: 'k', S3_SECRET_KEY: 's', S3_BUCKET: 'platillos',
   S3_PUBLIC_URL: 'https://files.example.com',
   RATE_LIMIT_REVIEWS: '1000',
+  RATE_LIMIT_CLUB: '1000',
 });
 
 const { pool, migrate, query } = await import('../src/db.js');
@@ -403,6 +404,174 @@ test('usuarios: el dueño crea, cambia la contraseña y borra usuarios del panel
   assert.equal((await api(`/api/admin/usuarios/${c.json.id}`, { method: 'DELETE', auth: true })).status, 204);
   assert.equal((await api(`/api/admin/usuarios/${c.json.id}`, { method: 'DELETE', auth: true })).status, 404);
   assert.equal((await api('/api/admin/usuarios')).status, 401, 'exige sesión');
+});
+
+/* ---------- Club de lealtad ---------- */
+const socioApi = (path, tok, opts = {}) => api(path, { ...opts, headers: { Authorization: `Bearer ${tok}` } });
+let socio, socioToken;
+
+test('club: registro con datos mínimos, bono de bienvenida y aviso', async () => {
+  const info = (await api('/api/club/info')).json;
+  assert.equal(info.activo, true);
+  assert.equal(info.bono_registro, 50);
+  assert.ok(info.recompensas.length >= 5);
+
+  const mal = await api('/api/club/registro', { method: 'POST', body: { nombre: 'Ana', telefono: '123', fecha_nacimiento: '1995-02-30' } });
+  assert.equal(mal.status, 400);
+  const r = await api('/api/club/registro', { method: 'POST', body: { nombre: 'Ana López', telefono: '+52 (686) 111-2233', email: 'ANA@example.com', fecha_nacimiento: '1995-02-14' } });
+  assert.equal(r.status, 201);
+  socio = r.json.cliente; socioToken = r.json.token;
+  assert.equal(socio.telefono, '6861112233', 'se normaliza a 10 dígitos');
+  assert.equal(socio.email, 'ana@example.com');
+  assert.equal(socio.puntos, 50);
+  assert.match(socio.codigo, /^PL[2-9A-Z]{6}$/);
+  assert.equal(socio.nivel.clave, 'bronce');
+
+  const dup = await api('/api/club/registro', { method: 'POST', body: { nombre: 'Otra', telefono: '6861112233', fecha_nacimiento: '1990-01-01' } });
+  assert.equal(dup.status, 409);
+
+  const me = (await socioApi('/api/club/me', socioToken)).json;
+  assert.equal(me.no_leidas, 1, 'aviso de bienvenida');
+  assert.equal(me.movimientos[0].tipo, 'registro');
+  const notifs = (await socioApi('/api/club/notificaciones', socioToken)).json;
+  assert.match(notifs[0].titulo, /Bienvenid/);
+  await socioApi('/api/club/notificaciones/leer', socioToken, { method: 'POST' });
+  assert.equal((await socioApi('/api/club/me', socioToken)).json.no_leidas, 0);
+});
+
+test('club: entrar con teléfono + fecha de nacimiento; la sesión de socio no abre el panel', async () => {
+  const no = await api('/api/club/login', { method: 'POST', body: { telefono: '6861112233', fecha_nacimiento: '1995-02-15' } });
+  assert.equal(no.status, 401);
+  const ok = await api('/api/club/login', { method: 'POST', body: { telefono: '686 111 2233', fecha_nacimiento: '1995-02-14' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.cliente.id, socio.id);
+  assert.equal((await socioApi('/api/admin/club/clientes', ok.json.token)).status, 401);
+  assert.equal((await socioApi('/api/admin/pedidos', ok.json.token)).status, 401);
+  assert.equal((await api('/api/club/me')).status, 401);
+  assert.equal((await api('/api/club/me', { auth: true })).status, 401, 'el token del panel no sirve como socio');
+});
+
+test('club: pedido de socio suma puntos al entregarse y los retira si se cancela', async () => {
+  const disponible = (await api('/api/menu')).json.categorias.flatMap((c) => c.platillos).find((d) => !d.agotado);
+  const r = await socioApi('/api/orders', socioToken, { method: 'POST', body: { nombre: 'Ana', tipo: 'llevar', items: [{ id: disponible.id, cantidad: 3 }] } });
+  assert.equal(r.status, 201);
+  const esperados = Math.floor(r.json.total / 10);
+  assert.equal(r.json.puntos, esperados);
+  assert.match(decodeURIComponent(r.json.whatsapp_url), new RegExp(`Socio del club: ${socio.codigo}`));
+  const saldo = async () => (await socioApi('/api/club/me', socioToken)).json.cliente.puntos;
+  assert.equal(await saldo(), 50, 'aún no se entrega');
+  await api(`/api/admin/pedidos/${r.json.folio}/estado`, { method: 'PATCH', auth: true, body: { estado: 'entregado' } });
+  assert.equal(await saldo(), 50 + esperados);
+  await api(`/api/admin/pedidos/${r.json.folio}/estado`, { method: 'PATCH', auth: true, body: { estado: 'entregado' } });
+  assert.equal(await saldo(), 50 + esperados, 'no se dan dos veces');
+  await api(`/api/admin/pedidos/${r.json.folio}/estado`, { method: 'PATCH', auth: true, body: { estado: 'cancelado' } });
+  assert.equal(await saldo(), 50, 'se retiran al cancelar');
+  const invitado = await api('/api/orders', { method: 'POST', body: { nombre: 'X', tipo: 'llevar', items: [{ id: disponible.id, cantidad: 1 }] } });
+  assert.equal(invitado.json.puntos, 0);
+});
+
+test('club: panel registra compras, ajusta puntos y gestiona socios', async () => {
+  const lista = (await api('/api/admin/club/clientes?q=ana', { auth: true })).json;
+  assert.equal(lista.length, 1);
+  assert.equal((await api('/api/admin/club/clientes?q=1112233', { auth: true })).json.length, 1, 'busca por teléfono');
+  assert.equal((await api(`/api/admin/club/clientes?q=${socio.codigo}`, { auth: true })).json.length, 1, 'busca por código de socio');
+
+  const compra = await api(`/api/admin/club/clientes/${socio.id}/compra`, { method: 'POST', auth: true, body: { monto: 455 } });
+  assert.equal(compra.status, 200);
+  assert.equal(compra.json.ganados, 45);
+  assert.equal((await api(`/api/admin/club/clientes/${socio.id}/compra`, { method: 'POST', auth: true, body: { monto: 5 } })).status, 400);
+  const regalo = await api(`/api/admin/club/clientes/${socio.id}/puntos`, { method: 'POST', auth: true, body: { puntos: 600, motivo: 'Cliente frecuente' } });
+  assert.equal(regalo.json.puntos, 695);
+  const quita = await api(`/api/admin/club/clientes/${socio.id}/puntos`, { method: 'POST', auth: true, body: { puntos: -5000, motivo: 'Corrección' } });
+  assert.equal(quita.json.puntos, 0, 'nunca queda negativo');
+  await api(`/api/admin/club/clientes/${socio.id}/puntos`, { method: 'POST', auth: true, body: { puntos: 500, motivo: 'Reposición' } });
+
+  const det = (await api(`/api/admin/club/clientes/${socio.id}`, { auth: true })).json;
+  assert.equal(det.cliente.nivel.clave, 'plata', 'el nivel usa lo ganado en total');
+  assert.ok(det.movimientos.length >= 5);
+  const upd = await api(`/api/admin/club/clientes/${socio.id}`, { method: 'PUT', auth: true, body: { ...det.cliente, notas: 'Le gusta sin cebolla' } });
+  assert.equal(upd.status, 200);
+  assert.equal(upd.json.notas, 'Le gusta sin cebolla');
+
+  const res = (await api('/api/admin/club/resumen', { auth: true })).json;
+  assert.equal(res.socios, 1);
+  assert.equal(res.por_nivel.plata, 1);
+});
+
+test('club: recompensas (producto y no-producto), canje con código y entrega/cancelación', async () => {
+  const nueva = await api('/api/admin/club/recompensas', { method: 'POST', auth: true,
+    body: { nombre: 'Postre sorpresa', tipo: 'experiencia', costo: 120, emoji: '🍰', platillo_id: burger.platillo.id } });
+  assert.equal(nueva.status, 201);
+  assert.equal(nueva.json.platillo_id, null, 'solo las de tipo producto ligan platillo');
+  const prod = await api('/api/admin/club/recompensas', { method: 'POST', auth: true,
+    body: { nombre: 'Clásica gratis', tipo: 'producto', costo: 9999, platillo_id: burger.platillo.id } });
+  assert.equal(prod.json.platillo_id, burger.platillo.id);
+
+  const caro = await socioApi('/api/club/canjes', socioToken, { method: 'POST', body: { recompensa_id: prod.json.id } });
+  assert.equal(caro.status, 409);
+  assert.match(caro.json.error, /Te faltan/);
+
+  const k = await socioApi('/api/club/canjes', socioToken, { method: 'POST', body: { recompensa_id: nueva.json.id } });
+  assert.equal(k.status, 201);
+  assert.match(k.json.codigo, /^[2-9A-Z]{6}$/);
+  assert.equal(k.json.saldo, 380);
+  const pend = (await api('/api/admin/club/canjes?estado=pendiente', { auth: true })).json;
+  assert.equal(pend.length, 1);
+  assert.equal((await api(`/api/admin/club/canjes?codigo=${k.json.codigo.toLowerCase()}`, { auth: true })).json[0].cliente_nombre, 'Ana López');
+  assert.equal((await api('/api/admin/club/resumen', { auth: true })).json.canjes_pendientes, 1);
+
+  const ent = await api(`/api/admin/club/canjes/${k.json.id}`, { method: 'PATCH', auth: true, body: { estado: 'entregado' } });
+  assert.equal(ent.json.estado, 'entregado');
+  assert.equal((await api(`/api/admin/club/canjes/${k.json.id}`, { method: 'PATCH', auth: true, body: { estado: 'cancelado' } })).status, 409);
+
+  const k2 = (await socioApi('/api/club/canjes', socioToken, { method: 'POST', body: { recompensa_id: nueva.json.id } })).json;
+  assert.equal(k2.saldo, 260);
+  await api(`/api/admin/club/canjes/${k2.id}`, { method: 'PATCH', auth: true, body: { estado: 'cancelado' } });
+  const me = (await socioApi('/api/club/me', socioToken)).json;
+  assert.equal(me.cliente.puntos, 380, 'se devuelven los puntos');
+  assert.equal(me.cliente.nivel.clave, 'plata', 'la devolución no infla el nivel');
+  assert.ok((await api('/api/admin/club/recompensas', { auth: true })).json.find((r) => r.id === nueva.json.id).canjes === 1);
+});
+
+test('club: avisos por segmento, respeta a quien no quiere promociones y regalo de puntos', async () => {
+  const b = (await api('/api/club/registro', { method: 'POST', body: { nombre: 'Beto', telefono: '6869990000', fecha_nacimiento: '2000-07-01', acepta_promos: false } })).json;
+  assert.equal((await api('/api/admin/club/notificaciones/alcance', { method: 'POST', auth: true, body: { segmento: 'todos' } })).json.n, 1);
+  const n = await api('/api/admin/club/notificaciones', { method: 'POST', auth: true,
+    body: { titulo: '2x1 en hot dogs', mensaje: 'Solo este martes', tipo: 'promo', segmento: 'todos', puntos: 20 } });
+  assert.equal(n.status, 201);
+  assert.equal(n.json.destinatarios, 1);
+  assert.equal((await socioApi('/api/club/me', b.token)).json.no_leidas, 1, 'Beto solo tiene su bienvenida');
+  const ana = (await socioApi('/api/club/me', socioToken)).json;
+  assert.equal(ana.cliente.puntos, 400, 'recibió el regalo');
+  assert.ok(ana.no_leidas >= 1);
+  const directo = await api('/api/admin/club/notificaciones', { method: 'POST', auth: true,
+    body: { titulo: 'Tu pedido especial', tipo: 'recordatorio', segmento: 'cliente', cliente_id: b.cliente.id } });
+  assert.equal(directo.json.destinatarios, 1, 'a un socio en particular sí le llega');
+  assert.equal((await api('/api/admin/club/notificaciones/alcance', { method: 'POST', auth: true, body: { segmento: 'oro' } })).json.n, 0);
+  assert.equal((await api('/api/admin/club/notificaciones', { method: 'POST', auth: true, body: { titulo: 'Oro', tipo: 'promo', segmento: 'oro' } })).status, 409);
+  const camp = (await api('/api/admin/club/notificaciones', { auth: true })).json;
+  assert.equal(camp.length, 2, 'los avisos automáticos no se listan como campañas');
+  assert.equal(camp.find((c) => c.segmento === 'cliente').cliente_nombre, 'Beto');
+  assert.equal((await api(`/api/admin/club/clientes/${b.cliente.id}`, { method: 'DELETE', auth: true })).status, 204);
+  assert.equal((await socioApi('/api/club/me', b.token)).status, 401, 'cuenta borrada');
+});
+
+test('club: regalo de cumpleaños una sola vez al año y el club se puede apagar', async () => {
+  const hoy = (await query(`SELECT to_char(now() AT TIME ZONE 'America/Tijuana', 'YYYY-MM-DD') AS d`)).rows[0].d;
+  const c = (await api('/api/club/registro', { method: 'POST', body: { nombre: 'Cumple', telefono: '6865550000', fecha_nacimiento: `1990-${hoy.slice(5)}` } })).json;
+  const m1 = (await socioApi('/api/club/me', c.token)).json;
+  assert.equal(m1.bono_cumple, 100);
+  assert.equal(m1.cliente.puntos, 150);
+  const m2 = (await socioApi('/api/club/me', c.token)).json;
+  assert.equal(m2.bono_cumple, null);
+  assert.equal(m2.cliente.puntos, 150);
+  assert.equal((await api('/api/admin/club/clientes?filtro=cumple', { auth: true })).json.length, 1);
+
+  await api('/api/admin/ajustes', { method: 'PUT', auth: true, body: { club_activo: false } });
+  assert.equal((await api('/api/settings')).json.club_activo, false);
+  assert.equal((await api('/api/club/registro', { method: 'POST', body: { nombre: 'Tarde', telefono: '6864440000', fecha_nacimiento: '1990-01-01' } })).status, 409);
+  await api('/api/admin/ajustes', { method: 'PUT', auth: true, body: { club_activo: true, club_pesos_por_punto: 20 } });
+  assert.equal((await api('/api/club/info')).json.pesos_por_punto, 20);
 });
 
 // Va al final: agota el límite de intentos fallidos de esta IP.

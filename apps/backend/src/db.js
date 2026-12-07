@@ -6,6 +6,8 @@ import { config } from './config.js';
 
 // NUMERIC llega como string por defecto; los precios se manejan como número.
 pg.types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
+// DATE llega como texto 'AAAA-MM-DD': sin zonas horarias que muevan un cumpleaños de día.
+pg.types.setTypeParser(1082, (v) => v);
 
 export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
 

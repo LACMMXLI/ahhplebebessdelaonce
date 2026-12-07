@@ -206,4 +206,55 @@ export function fly(from, to, color = '#ff8a1f') {
   anim.onfinish = () => dot.remove();
 }
 
+/** Lluvia de confeti para celebrar (bienvenida, canjes, cumpleaños). */
+export function confetti({ count = 140, duration = 2600 } = {}) {
+  if (reduced) return;
+  const c = document.createElement('canvas');
+  c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:300';
+  c.setAttribute('aria-hidden', 'true');
+  document.body.append(c);
+  const ctx = c.getContext('2d');
+  if (!ctx) { c.remove(); return; }
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = innerWidth; const hgt = innerHeight;
+  c.width = w * dpr; c.height = hgt * dpr; ctx.scale(dpr, dpr);
+  const colors = ['#ffd24a', '#ff8a1f', '#ff2bd6', '#2b7bff', '#1ee05a', '#ffffff', '#ff4a4a'];
+  const ps = Array.from({ length: count }, (_, i) => {
+    const fromLeft = i % 2 === 0;
+    return {
+      x: fromLeft ? -10 : w + 10, y: hgt * (0.55 + Math.random() * 0.3),
+      vx: (fromLeft ? 1 : -1) * (4 + Math.random() * 9), vy: -(9 + Math.random() * 11),
+      r: 4 + Math.random() * 5, rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.4,
+      c: colors[i % colors.length], shape: i % 3,
+    };
+  });
+  const t0 = performance.now();
+  const frame = (t) => {
+    const k = (t - t0) / duration;
+    ctx.clearRect(0, 0, w, hgt);
+    for (const p of ps) {
+      p.vy += 0.32; p.vx *= 0.985; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      ctx.save(); ctx.globalAlpha = Math.max(0, 1 - k * k); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c;
+      if (p.shape === 0) ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r);
+      else if (p.shape === 1) { ctx.beginPath(); ctx.arc(0, 0, p.r / 1.6, 0, 6.28); ctx.fill(); }
+      else { ctx.beginPath(); ctx.moveTo(0, -p.r); ctx.lineTo(p.r, p.r); ctx.lineTo(-p.r, p.r); ctx.fill(); }
+      ctx.restore();
+    }
+    if (k < 1) requestAnimationFrame(frame); else c.remove();
+  };
+  requestAnimationFrame(frame);
+}
+
+/** Cuenta animada de un número (puntos). */
+export function countUp(el, to, from = 0, ms = 1100) {
+  if (reduced || to === from) { el.textContent = to.toLocaleString('es-MX'); return; }
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / ms); const e = 1 - (1 - k) ** 3;
+    el.textContent = Math.round(from + (to - from) * e).toLocaleString('es-MX');
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 export const prefersReducedMotion = reduced;

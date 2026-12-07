@@ -137,3 +137,17 @@ fieldset.fld{border:0;padding:0;margin:0;min-width:0}
   .cartbar button{width:360px}
 }
 @media(max-width:360px){.dish{grid-template-columns:92px 1fr;gap:10px}.pic-box{width:92px;height:92px}}
+
+/* ----- Club de lealtad ----- */
+.clubchip{flex:none;display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:99px;font-size:12.5px;font-weight:800;white-space:nowrap;
+  color:#2a1800;background:linear-gradient(180deg,#fff1b0,#ffc83a);border:1px solid #ffe07a;box-shadow:0 0 16px rgba(255,200,60,.45);animation:pop .6s var(--spring) both .4s}
+.live+.clubchip{margin-left:8px}
+.live[hidden]+.clubchip,.clubchip:first-child{margin-left:auto}
+@media(max-width:420px){.clubchip{margin-left:auto}}
+.clubchip.in{color:#fff;background:linear-gradient(135deg,#7a4a06,#3a2006);border-color:#ffcf4a}
+.club-hint{display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:14px;border:1px dashed rgba(255,200,60,.6);background:rgba(60,40,8,.45);color:#f6e3b0;font-size:13.5px;line-height:1.4}
+.club-hint span{font-size:24px}
+.club-hint p{margin:0}
+.club-hint b{color:#ffd24a}
+.club-hint.on{border-style:solid;background:linear-gradient(135deg,rgba(80,56,10,.6),rgba(40,26,6,.6))}
+.club-won{padding:10px 14px;border-radius:14px;background:rgba(60,40,8,.6);border:1px solid rgba(255,200,60,.5);color:#ffe7a6 !important;font-weight:700}

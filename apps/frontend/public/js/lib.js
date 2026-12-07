@@ -115,3 +115,17 @@ export function toast(message, kind = 'ok') {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 3800);
 }
+
+/* ---------- Sesión del club de lealtad (se guarda en el celular del cliente) ---------- */
+const CLUB_KEY = 'plebes_club_v1';
+export const club = {
+  get() { try { return JSON.parse(localStorage.getItem(CLUB_KEY)) || null; } catch { return null; } },
+  save(token, cliente) {
+    const prev = club.get() || {};
+    const data = { token: token || prev.token, nombre: cliente.nombre, telefono: cliente.telefono, puntos: cliente.puntos, codigo: cliente.codigo };
+    try { localStorage.setItem(CLUB_KEY, JSON.stringify(data)); } catch { /* sin almacenamiento */ }
+    return data;
+  },
+  clear() { try { localStorage.removeItem(CLUB_KEY); } catch { /* ignorar */ } },
+  get token() { return club.get()?.token || null; },
+};

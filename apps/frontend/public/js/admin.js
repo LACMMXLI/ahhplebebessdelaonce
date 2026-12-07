@@ -12,8 +12,9 @@ let view = 'pedidos';
 let pollTimer;
 let lastNuevos = null;
 let lastResenas = null;
+let lastCanjes = null;
 let audioCtx;
-const state = { nuevos: 0, resenas: 0, online: true, refreshOrders: null, refreshResenas: null, drawNav: null, go: null };
+const state = { canjes: 0, refreshClub: null, nuevos: 0, resenas: 0, online: true, refreshOrders: null, refreshResenas: null, drawNav: null, go: null };
 
 /* ---------- Acceso a la API con la sesión ---------- */
 async function api(path, opts = {}) {
@@ -35,7 +36,7 @@ function setOnline(ok) {
 }
 
 function logout(msg) {
-  token = null; lastNuevos = null; lastResenas = null; state.nuevos = 0; state.resenas = 0;
+  token = null; lastNuevos = null; lastResenas = null; lastCanjes = null; state.canjes = 0; state.nuevos = 0; state.resenas = 0;
   try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* ignorar */ }
   clearInterval(pollTimer);
   document.title = 'Panel · Los Plebes de la Once';
@@ -116,14 +117,14 @@ function renderLogin(msg) {
 }
 
 /* ---------- Estructura ---------- */
-const TABS = [['pedidos', 'Pedidos', 'receipt'], ['platillos', 'Platillos', 'grid'], ['categorias', 'Categorías', 'tag'], ['resenas', 'Reseñas', 'star'], ['ajustes', 'Ajustes', 'sliders'], ['cuenta', 'Cuenta', 'lock']];
-const views = { pedidos: viewPedidos, platillos: viewPlatillos, categorias: viewCategorias, resenas: viewResenas, ajustes: viewAjustes, cuenta: viewCuenta };
+const TABS = [['pedidos', 'Pedidos', 'receipt'], ['platillos', 'Platillos', 'grid'], ['categorias', 'Categorías', 'tag'], ['club', 'Club', 'gift'], ['resenas', 'Reseñas', 'star'], ['ajustes', 'Ajustes', 'sliders'], ['cuenta', 'Cuenta', 'lock']];
+const views = { club: viewClub, pedidos: viewPedidos, platillos: viewPlatillos, categorias: viewCategorias, resenas: viewResenas, ajustes: viewAjustes, cuenta: viewCuenta };
 
 function renderShell() {
   const pane = h('main', { class: 'pane', id: 'pane', tabindex: '-1' });
   const title = h('h1', {});
   const navBtn = (k, label, ic) => h('button', { class: 'nav rp', type: 'button', dataset: { v: k }, onclick: () => go(k) },
-    icon(ic), label, (k === 'pedidos' || k === 'resenas') ? h('span', { class: `badge${k === 'resenas' ? ' amber' : ''}`, hidden: true }, '0') : null);
+    icon(ic), label, (k === 'pedidos' || k === 'resenas' || k === 'club') ? h('span', { class: `badge${k === 'resenas' ? ' amber' : k === 'club' ? ' gold' : ''}`, hidden: true }, '0') : null);
   const side = h('aside', { class: 'side', 'aria-label': 'Navegación' },
     h('div', { class: 'brand' }, h('img', { src: '../assets/logo.webp', alt: '' }), h('div', {}, h('b', {}, 'Los Plebes'), h('small', {}, 'Panel del negocio'))),
     ...TABS.map(([k, l, i]) => navBtn(k, l, i)),
@@ -143,14 +144,14 @@ function renderShell() {
       b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false');
       const bd = b.querySelector('.badge');
       if (bd) {
-        const n = b.dataset.v === 'pedidos' ? state.nuevos : state.resenas;
+        const n = b.dataset.v === 'pedidos' ? state.nuevos : b.dataset.v === 'club' ? state.canjes : state.resenas;
         bd.textContent = String(n); bd.hidden = !n;
-        bd.setAttribute('aria-label', b.dataset.v === 'pedidos' ? `${n} pedidos nuevos` : `${n} comentarios por atender`);
+        bd.setAttribute('aria-label', b.dataset.v === 'pedidos' ? `${n} pedidos nuevos` : b.dataset.v === 'club' ? `${n} premios por entregar` : `${n} comentarios por atender`);
       }
     });
     title.textContent = TABS.find(([k]) => k === view)[1];
   };
-  const go = (k) => { view = k; state.refreshOrders = null; state.refreshResenas = null; state.drawNav(); load(); pane.focus({ preventScroll: true }); scrollTo(0, 0); };
+  const go = (k) => { view = k; state.refreshOrders = null; state.refreshResenas = null; state.refreshClub = null; state.drawNav(); load(); pane.focus({ preventScroll: true }); scrollTo(0, 0); };
   const load = () => { pane.replaceChildren(h('p', { class: 'loading' }, 'Cargando…')); views[view](pane).catch((e) => { pane.replaceChildren(h('div', { class: 'empty' }, h('p', {}, e.message), h('button', { class: 'btn', type: 'button', onclick: load }, 'Reintentar'))); }); };
   state.go = go;
   state.drawNav(); load();
@@ -179,6 +180,15 @@ async function poll() {
     }
     lastResenas = rv.pendientes;
     if (state.resenas !== rv.pendientes) { state.resenas = rv.pendientes; state.drawNav?.(); }
+  } catch { /* se reintenta en el siguiente ciclo */ }
+  try {
+    const cl = await api('/api/admin/club/resumen');
+    if (lastCanjes !== null && cl.canjes_pendientes > lastCanjes) {
+      beep(); toast('🎁 Un socio canjeó un premio: entrégalo en caja');
+      state.refreshClub?.();
+    }
+    lastCanjes = cl.canjes_pendientes;
+    if (state.canjes !== cl.canjes_pendientes) { state.canjes = cl.canjes_pendientes; state.drawNav?.(); }
   } catch { /* se reintenta en el siguiente ciclo */ }
 }
 
@@ -573,6 +583,7 @@ async function viewAjustes(pane) {
     e.preventDefault(); showErr(err, '');
     const body = Object.fromEntries(new FormData(form));
     body.pedidos_activos = form.elements.pedidos_activos.checked;
+    body.club_activo = form.elements.club_activo.checked;
     save.disabled = true;
     try { await api('/api/admin/ajustes', { method: 'PUT', body }); toast('Ajustes guardados ✓'); } catch (ex) { showErr(err, ex.message); }
     save.disabled = false;
@@ -584,6 +595,13 @@ async function viewAjustes(pane) {
       h('section', { class: 'card form' }, h('h3', {}, 'Contacto'),
         field('Teléfono (se muestra)', inp('telefono', { maxLength: 25, type: 'tel' })),
         field('WhatsApp para pedidos', inp('whatsapp', { inputMode: 'numeric', placeholder: '526862029161' }), 'Solo números, con lada de país. Ahí llegan los pedidos.'))),
+    h('section', { class: 'card form' }, h('h3', {}, '👑 Club de lealtad'),
+      h('label', { class: 'sw' }, h('input', { type: 'checkbox', name: 'club_activo', checked: s.club_activo }), 'Club activo (registro, puntos y canjes)'),
+      h('div', { class: 'row3' },
+        field('Pesos por cada punto', inp('club_pesos_por_punto', { type: 'number', min: 1, step: 1, inputMode: 'numeric' }), 'Ej. 10 = 1 punto por cada $10.'),
+        field('Puntos de bienvenida', inp('club_bono_registro', { type: 'number', min: 0, step: 1, inputMode: 'numeric' }), 'Al registrarse.'),
+        field('Regalo de cumpleaños', inp('club_bono_cumple', { type: 'number', min: 0, step: 1, inputMode: 'numeric' }), 'Puntos en su mes, una vez al año.')),
+      h('span', { class: 'help muted' }, 'Los pedidos del menú hechos con la sesión del club suman puntos al marcarlos "Entregado". En caja, registra compras desde Club → Socios.')),
     h('section', { class: 'card form' }, h('h3', {}, 'Negocio'),
       field('Nombre', inp('nombre', { required: true, maxLength: 80 })),
       field('Eslogan', inp('slogan', { maxLength: 200 })),
@@ -693,3 +711,358 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
 addEventListener('online', () => { setOnline(true); poll(); });
 addEventListener('offline', () => setOnline(false));
 if (token) renderShell(); else renderLogin();
+
+/* ======================================================================
+   Club de lealtad: socios, puntos, recompensas, canjes y avisos
+   ====================================================================== */
+const NIVEL_ICO = { bronce: '🥉', plata: '🥈', oro: '🥇', leyenda: '👑' };
+const TIPO_R = { producto: 'Producto', descuento: 'Descuento', experiencia: 'Experiencia' };
+const TIPO_N = { promo: ['🔥', 'Promoción'], premio: ['🎁', 'Premio'], recordatorio: ['⏰', 'Recordatorio'], cumple: ['🎂', 'Cumpleaños'] };
+const SEG = [['todos', 'Todos los socios'], ['cumple_mes', '🎂 Cumpleañeros del mes'], ['inactivos', '😴 Sin visitar en 30 días'],
+  ['bronce', '🥉 Nivel Bronce'], ['plata', '🥈 Nivel Plata'], ['oro', '🥇 Nivel Oro'], ['leyenda', '👑 Nivel Leyenda']];
+const MOV_ICO = { registro: '🎉', compra: '🛍️', ajuste: '🎁', canje: '🎟️', devolucion: '↩️', cumple: '🎂' };
+const fechaCorta = (iso) => new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+const cumple = (f) => new Date(`${f}T12:00:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'long' });
+const ptsTxt = (n) => `${Number(n).toLocaleString('es-MX')} pts`;
+const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
+let clubTab = 'socios';
+
+async function viewClub(pane) {
+  const stats = h('section', { class: 'stats', 'aria-label': 'Resumen del club' });
+  const tabs = h('div', { class: 'seg-tabs', role: 'tablist', 'aria-label': 'Secciones del club' });
+  const body = h('div');
+  const stat = (cls, n, label) => h('div', { class: `stat ${cls}` }, h('b', {}, n), h('span', {}, label));
+  let resumen;
+
+  const drawStats = async () => {
+    resumen = await api('/api/admin/club/resumen');
+    stats.replaceChildren(
+      stat('s-sales', String(resumen.socios), `Socios · ${resumen.nuevos30} nuevos en 30 días`),
+      stat(resumen.canjes_pendientes ? 's-new pulse' : 's-sales', String(resumen.canjes_pendientes), 'Premios por entregar'),
+      stat('s-prep', resumen.puntos_circulando.toLocaleString('es-MX'), 'Puntos sin canjear'),
+      stat('s-ready', String(resumen.cumpleaneros_mes), '🎂 Cumplen años este mes'));
+    const T = [['socios', 'Socios', resumen.socios], ['canjes', 'Canjes', resumen.canjes_pendientes], ['recompensas', 'Recompensas'], ['avisos', 'Avisos'], ['enlace', 'Enlace y QR']];
+    tabs.replaceChildren(...T.map(([k, l, n]) => h('button', { class: 'stab rp', type: 'button', role: 'tab', 'aria-selected': String(clubTab === k),
+      onclick: () => { clubTab = k; drawStats().catch(fail); drawBody().catch(fail); } }, l, n != null ? h('em', {}, String(n)) : null)));
+  };
+  const refresh = () => drawStats().catch(() => {});
+  const drawBody = async () => {
+    body.replaceChildren(h('p', { class: 'loading' }, 'Cargando…'));
+    const fn = { socios: clubSocios, canjes: clubCanjes, recompensas: clubRecompensas, avisos: clubAvisos, enlace: clubEnlace }[clubTab];
+    await fn(body, refresh);
+  };
+  state.refreshClub = () => { refresh(); if (clubTab === 'canjes') drawBody().catch(() => {}); };
+  pane.replaceChildren(h('div', { class: 'pane-head' }, h('h2', {}, 'Club de lealtad'),
+    h('a', { class: 'btn sm rp', href: '../club/', target: '_blank', rel: 'noopener' }, icon('external'), 'Ver como cliente')), stats, tabs, body);
+  await drawStats();
+  if (resumen && !(await api('/api/admin/ajustes')).club_activo) {
+    pane.insertBefore(h('div', { class: 'card warn', style: 'margin-bottom:14px' }, h('b', {}, 'El club está apagado'),
+      h('p', { class: 'muted', style: 'margin:6px 0 10px' }, 'Los clientes no pueden registrarse ni canjear. Actívalo en Ajustes.'),
+      h('button', { class: 'btn sm primary rp', type: 'button', onclick: () => state.go?.('ajustes') }, 'Ir a Ajustes')), stats);
+  }
+  await drawBody();
+}
+
+/* ----- Socios ----- */
+async function clubSocios(box, refresh) {
+  let q = ''; let filtro = ''; let orden = 'recientes'; let timer;
+  const list = h('div', { class: 'members', 'aria-live': 'polite' });
+  const search = h('input', { type: 'search', placeholder: 'Buscar por nombre, teléfono, correo o código', 'aria-label': 'Buscar socio',
+    oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => { q = e.target.value.trim(); draw().catch(fail); }, 250); } });
+  const F = [['', 'Todos'], ['cumple', '🎂 Cumpleaños'], ['bronce', '🥉 Bronce'], ['plata', '🥈 Plata'], ['oro', '🥇 Oro'], ['leyenda', '👑 Leyenda'], ['inactivos', 'Desactivados']];
+  const chips = h('div', { class: 'seg-tabs', role: 'group', 'aria-label': 'Filtrar socios' });
+  const drawChips = () => chips.replaceChildren(...F.map(([k, l]) => h('button', { class: 'stab rp', type: 'button', 'aria-pressed': String(filtro === k),
+    onclick: () => { filtro = k; drawChips(); draw().catch(fail); } }, l)));
+  const ord = h('select', { class: 'sel', 'aria-label': 'Ordenar', onchange: (e) => { orden = e.target.value; draw().catch(fail); } },
+    [['recientes', 'Más recientes'], ['puntos', 'Más puntos'], ['actividad', 'Última visita'], ['nombre', 'Nombre A-Z']].map(([v, l]) => h('option', { value: v }, l)));
+
+  async function draw() {
+    const rows = await api(`/api/admin/club/clientes?q=${encodeURIComponent(q)}&filtro=${filtro}&orden=${orden}`);
+    list.replaceChildren(...(rows.length ? rows.map((c, i) => h('button', { class: `member rp ${c.nivel.clave}${c.activo ? '' : ' off'}`, type: 'button',
+      style: `animation-delay:${Math.min(i, 12) * 25}ms`, onclick: () => socioDetalle(c.id, () => { draw().catch(() => {}); refresh(); }) },
+    h('span', { class: 'av', 'aria-hidden': 'true' }, initials(c.nombre), h('i', {}, NIVEL_ICO[c.nivel.clave])),
+    h('span', { class: 't' }, h('b', {}, c.nombre),
+      h('small', {}, `${c.telefono} · ${c.codigo}${c.activo ? '' : ' · desactivado'}`),
+      h('small', {}, `${c.nivel.nombre} · ${c.pedidos} pedido${c.pedidos === 1 ? '' : 's'} · visto ${hace(c.ultima_actividad)}`)),
+    h('span', { class: 'pts' }, h('b', {}, c.puntos.toLocaleString('es-MX')), h('small', {}, 'puntos'))))
+      : [h('div', { class: 'empty' }, icon('users'), h('p', {}, q || filtro ? 'No hay socios con ese filtro.' : 'Aún no hay socios. Comparte el enlace del club (pestaña "Enlace y QR").'))]));
+  }
+  drawChips();
+  box.replaceChildren(h('div', { class: 'tools', style: 'margin-bottom:10px' }, h('div', { class: 'search' }, icon('search'), search), ord), chips, list);
+  await draw();
+}
+
+async function socioDetalle(id, onChange) {
+  const body = h('div', { class: 'sd' }, h('p', { class: 'loading' }, 'Cargando…'));
+  const { close } = modal('Socio del club', body);
+  async function draw() {
+    const d = await api(`/api/admin/club/clientes/${id}`);
+    const c = d.cliente;
+    const wa = `https://wa.me/52${c.telefono}?text=${encodeURIComponent(`¡Hola ${c.nombre.split(' ')[0]}! Te escribimos de Los Plebes de la Once 🍔 Tienes ${c.puntos} puntos en tu tarjeta del club.`)}`;
+    const vip = h('div', { class: `mini-vip ${c.nivel.clave}` },
+      h('div', {}, h('small', {}, `${NIVEL_ICO[c.nivel.clave]} ${c.nivel.nombre}`), h('b', {}, c.nombre), h('code', {}, c.codigo)),
+      h('div', { class: 'p' }, h('b', {}, c.puntos.toLocaleString('es-MX')), h('small', {}, 'puntos')));
+    const acciones = h('div', { class: 'sd-acts' },
+      h('button', { class: 'btn primary rp', type: 'button', onclick: () => registrarCompra(c, async () => { await draw(); onChange(); }) }, icon('receipt'), 'Registrar compra'),
+      h('button', { class: 'btn rp', type: 'button', onclick: () => ajustarPuntos(c, async () => { await draw(); onChange(); }) }, icon('star'), 'Dar o quitar puntos'),
+      h('button', { class: 'btn rp', type: 'button', onclick: () => nuevoAviso({ cliente: c }, onChange) }, icon('bell'), 'Enviar aviso'),
+      h('a', { class: 'btn green rp', href: wa, target: '_blank', rel: 'noopener noreferrer' }, icon('waline'), 'WhatsApp'));
+    const info = h('div', { class: 'sd-info' },
+      h('span', {}, `📞 ${c.telefono}`), c.email ? h('span', {}, `✉️ ${c.email}`) : null,
+      h('span', {}, `🎂 ${cumple(c.fecha_nacimiento)}`), h('span', {}, `🗓️ Socio desde ${fechaCorta(c.created_at)}`),
+      h('span', {}, `⭐ ${ptsTxt(c.puntos_historicos)} ganados en total`),
+      c.nivel.siguiente ? h('span', {}, `⬆️ Le faltan ${ptsTxt(c.nivel.siguiente.faltan)} para ${c.nivel.siguiente.nombre}`) : null,
+      h('span', {}, c.acepta_promos ? '🔔 Acepta promociones' : '🔕 No quiere promociones'),
+      c.notas ? h('span', { class: 'nota' }, `📝 ${c.notas}`) : null);
+    const mov = h('div', { class: 'mlist' }, d.movimientos.length ? d.movimientos.map((m) => h('div', { class: 'mrow' },
+      h('span', { 'aria-hidden': 'true' }, MOV_ICO[m.tipo] || '⭐'), h('span', { class: 't' }, m.descripcion || m.tipo, h('small', {}, fechaLarga(m.created_at))),
+      h('b', { class: m.puntos < 0 ? 'neg' : 'pos' }, `${m.puntos > 0 ? '+' : ''}${m.puntos}`))) : h('p', { class: 'muted' }, 'Sin movimientos.'));
+    const can = h('div', { class: 'mlist' }, d.canjes.length ? d.canjes.map((k) => h('div', { class: 'mrow' },
+      h('span', { 'aria-hidden': 'true' }, k.emoji), h('span', { class: 't' }, `${k.nombre} · ${k.codigo}`, h('small', {}, fechaLarga(k.created_at))),
+      h('span', { class: `chip-s ${k.estado === 'pendiente' ? 'nuevo' : k.estado === 'entregado' ? 'listo' : 'cancelado'}` }, k.estado))) : h('p', { class: 'muted' }, 'Aún no canjea premios.'));
+    body.replaceChildren(vip, acciones, info,
+      h('details', { class: 'sd-sec', open: true }, h('summary', {}, `Movimientos de puntos (${d.movimientos.length})`), mov),
+      h('details', { class: 'sd-sec' }, h('summary', {}, `Canjes (${d.canjes.length})`), can),
+      h('details', { class: 'sd-sec' }, h('summary', {}, `Pedidos del menú (${d.pedidos.length})`),
+        h('div', { class: 'mlist' }, d.pedidos.length ? d.pedidos.map((p) => h('div', { class: 'mrow' }, h('span', { 'aria-hidden': 'true' }, '🧾'),
+          h('span', { class: 't' }, `Pedido #${p.id} · ${money(p.total)}`, h('small', {}, `${fechaLarga(p.created_at)} · ${p.estado}`)),
+          h('b', { class: 'pos' }, p.puntos_otorgados ? `+${p.puntos_otorgados}` : '—'))) : h('p', { class: 'muted' }, 'Sin pedidos en línea.'))),
+      h('div', { class: 'sd-foot' },
+        h('button', { class: 'btn sm rp', type: 'button', onclick: () => editarSocio(c, async () => { await draw(); onChange(); }) }, 'Editar datos'),
+        h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
+          if (!(await ask(`¿Borrar a ${c.nombre} del club?`, 'Se borran sus puntos, canjes y avisos. Úsalo si el cliente pide que eliminen sus datos. No se puede deshacer.', 'Sí, borrar'))) return;
+          try { await api(`/api/admin/club/clientes/${c.id}`, { method: 'DELETE' }); toast('Socio borrado'); close(); onChange(); } catch (e) { fail(e); }
+        } }, 'Borrar socio')));
+  }
+  try { await draw(); } catch (e) { body.replaceChildren(h('p', { class: 'err' }, e.message)); }
+}
+
+function registrarCompra(c, onSaved) {
+  const monto = h('input', { type: 'number', min: 1, step: '0.01', inputMode: 'decimal', required: true, placeholder: '0.00' });
+  const nota = h('input', { maxLength: 80, placeholder: 'Ej. Ticket 1234' });
+  const prev = h('p', { class: 'calc' }, 'Escribe el total del ticket.');
+  const err = errBox();
+  api('/api/admin/ajustes').then((s) => {
+    const upd = () => { const n = Math.floor((Number(monto.value) || 0) / s.club_pesos_por_punto); prev.replaceChildren(n > 0 ? h('b', {}, `⭐ +${n} puntos`) : `Mínimo $${s.club_pesos_por_punto} para ganar puntos`, ` (1 punto por cada $${s.club_pesos_por_punto})`); };
+    monto.addEventListener('input', upd);
+  }).catch(() => {});
+  modal(`Compra de ${c.nombre}`, h('div', { class: 'form' }, field('Total de la compra ($)', monto), prev, field('Nota (opcional)', nota), err),
+    (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancelar'),
+      h('button', { class: 'btn primary rp', type: 'button', onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        try {
+          const r = await api(`/api/admin/club/clientes/${c.id}/compra`, { method: 'POST', body: { monto: monto.value, nota: nota.value } });
+          close(); toast(`⭐ +${r.ganados} puntos para ${c.nombre.split(' ')[0]} · ahora tiene ${r.puntos}`); onSaved();
+        } catch (ex) { e.currentTarget.disabled = false; showErr(err, ex.message); }
+      } }, 'Sumar puntos')]);
+  setTimeout(() => monto.focus(), 50);
+}
+
+function ajustarPuntos(c, onSaved) {
+  let signo = 1;
+  const cant = h('input', { type: 'number', min: 1, step: 1, inputMode: 'numeric', required: true, placeholder: '50' });
+  const motivo = h('input', { maxLength: 120, placeholder: 'Ej. Regalo por cliente frecuente', required: true });
+  const avisar = h('input', { type: 'checkbox', checked: true });
+  const seg = h('div', { class: 'seg2' });
+  const drawSeg = () => seg.replaceChildren(
+    h('button', { type: 'button', class: 'rp', 'aria-pressed': String(signo > 0), onclick: () => { signo = 1; drawSeg(); } }, '➕ Regalar'),
+    h('button', { type: 'button', class: 'rp', 'aria-pressed': String(signo < 0), onclick: () => { signo = -1; drawSeg(); } }, '➖ Quitar'));
+  drawSeg();
+  const err = errBox();
+  modal(`Puntos de ${c.nombre}`, h('div', { class: 'form' }, h('p', { class: 'muted', style: 'margin:0' }, `Tiene ${ptsTxt(c.puntos)}.`), seg,
+    field('Puntos', cant), field('Motivo', motivo, 'El cliente lo verá en su historial.'), h('label', { class: 'sw' }, avisar, 'Avisarle al cliente (solo al regalar)'), err),
+  (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancelar'),
+    h('button', { class: 'btn primary rp', type: 'button', onclick: async (e) => {
+      const n = Math.abs(parseInt(cant.value, 10) || 0);
+      if (!n) { showErr(err, 'Escribe cuántos puntos'); return; }
+      e.currentTarget.disabled = true;
+      try {
+        const r = await api(`/api/admin/club/clientes/${c.id}/puntos`, { method: 'POST', body: { puntos: n * signo, motivo: motivo.value, avisar: avisar.checked } });
+        close(); toast(`Listo ✓ Ahora tiene ${ptsTxt(r.puntos)}`); onSaved();
+      } catch (ex) { e.currentTarget.disabled = false; showErr(err, ex.message); }
+    } }, 'Guardar')]);
+}
+
+function editarSocio(c, onSaved) {
+  const inp = (k, props = {}) => h('input', { value: c[k] ?? '', ...props });
+  const f = {
+    nombre: inp('nombre', { maxLength: 60, required: true }), telefono: inp('telefono', { type: 'tel', maxLength: 18 }),
+    email: inp('email', { type: 'email', maxLength: 120 }), fecha_nacimiento: inp('fecha_nacimiento', { type: 'date' }),
+    notas: h('textarea', { rows: 2, maxLength: 500, value: c.notas || '' }),
+  };
+  const activo = h('input', { type: 'checkbox', checked: c.activo });
+  const promos = h('input', { type: 'checkbox', checked: c.acepta_promos });
+  const err = errBox();
+  modal('Editar socio', h('div', { class: 'form' }, field('Nombre', f.nombre), h('div', { class: 'row2' }, field('Teléfono', f.telefono), field('Fecha de nacimiento', f.fecha_nacimiento)),
+    field('Correo', f.email), field('Notas internas', f.notas, 'Solo las ve el negocio (gustos, alergias…).'),
+    h('div', { class: 'sw-row' }, h('label', { class: 'sw' }, activo, 'Cuenta activa'), h('label', { class: 'sw' }, promos, 'Acepta promociones')), err),
+  (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancelar'),
+    h('button', { class: 'btn primary rp', type: 'button', onclick: async () => {
+      const body = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value.trim()]));
+      try {
+        await api(`/api/admin/club/clientes/${c.id}`, { method: 'PUT', body: { ...body, activo: activo.checked, acepta_promos: promos.checked } });
+        close(); toast('Guardado ✓'); onSaved();
+      } catch (e) { showErr(err, e.message); }
+    } }, 'Guardar')]);
+}
+
+/* ----- Canjes ----- */
+async function clubCanjes(box, refresh) {
+  let estado = 'pendiente';
+  const list = h('div', { class: 'clist', 'aria-live': 'polite' });
+  const cod = h('input', { type: 'search', placeholder: 'Código que muestra el cliente (ej. 7KQ2MX)', 'aria-label': 'Buscar canje por código', autocapitalize: 'characters', maxLength: 12,
+    oninput: () => draw().catch(fail) });
+  const tabs = h('div', { class: 'seg-tabs', role: 'tablist', 'aria-label': 'Estado de los canjes' });
+  const drawTabs = () => tabs.replaceChildren(...[['pendiente', 'Por entregar'], ['entregado', 'Entregados'], ['cancelado', 'Cancelados']].map(([k, l]) =>
+    h('button', { class: 'stab rp', type: 'button', role: 'tab', 'aria-selected': String(estado === k), onclick: () => { estado = k; drawTabs(); draw().catch(fail); } }, l)));
+  async function mover(k, nuevo, btn) {
+    if (nuevo === 'cancelado' && !(await ask('¿Cancelar este canje?', `Se le devuelven ${ptsTxt(k.costo)} a ${k.cliente_nombre}.`, 'Sí, cancelar'))) return;
+    btn.disabled = true;
+    try { await api(`/api/admin/club/canjes/${k.id}`, { method: 'PATCH', body: { estado: nuevo } }); toast(nuevo === 'entregado' ? `🎁 Entregado a ${k.cliente_nombre}` : 'Canje cancelado, puntos devueltos'); await draw(); refresh(); poll(); }
+    catch (e) { btn.disabled = false; fail(e); }
+  }
+  async function draw() {
+    const c = cod.value.trim();
+    const rows = await api(c ? `/api/admin/club/canjes?codigo=${encodeURIComponent(c)}` : `/api/admin/club/canjes?estado=${estado}`);
+    list.replaceChildren(...(rows.length ? rows.map((k) => h('article', { class: `canje ${k.estado}` },
+      h('span', { class: 'em', 'aria-hidden': 'true' }, k.emoji),
+      h('div', { class: 't' }, h('b', {}, k.nombre), h('span', { class: 'muted' }, `${k.cliente_nombre} · ${k.cliente_telefono} · ${ptsTxt(k.costo)} · ${hace(k.created_at)}`)),
+      h('code', { class: 'kcode' }, k.codigo),
+      k.estado === 'pendiente' ? h('div', { class: 'acts' },
+        h('button', { class: 'btn sm green rp', type: 'button', onclick: (e) => mover(k, 'entregado', e.currentTarget) }, icon('check'), 'Entregar'),
+        h('button', { class: 'btn sm danger', type: 'button', onclick: (e) => mover(k, 'cancelado', e.currentTarget) }, 'Cancelar'))
+        : h('span', { class: `chip-s ${k.estado === 'entregado' ? 'listo' : 'cancelado'}` }, k.estado)))
+      : [h('div', { class: 'empty' }, icon('gift'), h('p', {}, c ? 'No hay un canje con ese código.' : estado === 'pendiente' ? '¡Todo entregado! No hay premios pendientes.' : 'Sin canjes aquí todavía.'))]));
+  }
+  drawTabs();
+  box.replaceChildren(h('div', { class: 'search', style: 'margin-bottom:12px' }, icon('search'), cod), tabs, list);
+  await draw();
+}
+
+/* ----- Recompensas ----- */
+async function clubRecompensas(box) {
+  const list = h('div', { class: 'rgrid' });
+  async function draw() {
+    const rows = await api('/api/admin/club/recompensas');
+    list.replaceChildren(...(rows.length ? rows.map((r) => h('article', { class: `rcard${r.activa ? '' : ' off'}` },
+      h('span', { class: 'em', 'aria-hidden': 'true' }, r.emoji),
+      h('div', { class: 't' }, h('b', {}, r.nombre),
+        h('span', { class: 'muted' }, `${TIPO_R[r.tipo]}${r.platillo_nombre ? ` · ${r.platillo_nombre}` : ''} · ${r.canjes} canje${r.canjes === 1 ? '' : 's'}${r.activa ? '' : ' · oculta'}`),
+        r.descripcion ? h('small', {}, r.descripcion) : null),
+      h('span', { class: 'cost' }, ptsTxt(r.costo)),
+      h('div', { class: 'acts' },
+        h('button', { class: 'btn sm rp', type: 'button', onclick: () => editarRecompensa(r, draw) }, 'Editar'),
+        h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
+          if (!(await ask(`¿Borrar "${r.nombre}"?`, 'Los canjes ya hechos se conservan en el historial.', 'Sí, borrar'))) return;
+          try { await api(`/api/admin/club/recompensas/${r.id}`, { method: 'DELETE' }); toast('Recompensa borrada'); draw(); } catch (e) { fail(e); }
+        } }, 'Borrar'))))
+      : [h('div', { class: 'empty' }, icon('gift'), h('p', {}, 'Crea tu primera recompensa: un producto gratis, un descuento o una experiencia.'))]));
+  }
+  box.replaceChildren(h('div', { class: 'pane-head', style: 'margin-bottom:12px' },
+    h('p', { class: 'muted', style: 'margin:0;max-width:60ch' }, 'Premios que los socios canjean con sus puntos: productos del menú, descuentos o experiencias (pasar primero, mesa reservada, playera…).'),
+    h('button', { class: 'btn primary rp', type: 'button', onclick: () => editarRecompensa(null, draw) }, icon('plus'), 'Nueva recompensa')), list);
+  await draw();
+}
+
+const EMOJIS = ['🎁', '🍔', '🌭', '🌯', '🍟', '🥤', '🍣', '🍤', '🌮', '🧀', '🍰', '🍦', '☕', '💸', '🏷️', '⚡', '👑', '🎉', '👕', '🎟️'];
+async function editarRecompensa(r, onSaved) {
+  const platillos = await api('/api/admin/platillos').catch(() => []);
+  let emoji = r?.emoji || '🎁';
+  const nombre = h('input', { required: true, maxLength: 60, value: r?.nombre || '', placeholder: 'Ej. Papas gratis' });
+  const desc = h('input', { maxLength: 200, value: r?.descripcion || '', placeholder: 'Ej. Una orden de papas fritas' });
+  const costo = h('input', { type: 'number', min: 1, step: 1, inputMode: 'numeric', value: r?.costo || '', placeholder: '150' });
+  const orden = h('input', { type: 'number', min: 0, step: 1, inputMode: 'numeric', value: r?.orden ?? 0 });
+  const tipo = h('select', {}, Object.entries(TIPO_R).map(([v, l]) => h('option', { value: v, selected: (r?.tipo || 'producto') === v }, l)));
+  const plat = h('select', {}, h('option', { value: '' }, '— Ninguno (solo texto) —'),
+    platillos.map((p) => h('option', { value: p.id, selected: r?.platillo_id === p.id }, p.nombre)));
+  const platFld = field('Producto del menú (opcional)', plat, 'Liga la recompensa a un platillo para identificarla en caja.');
+  const activa = h('input', { type: 'checkbox', checked: r ? r.activa : true });
+  const emo = h('div', { class: 'emojis', role: 'radiogroup', 'aria-label': 'Ícono' });
+  const drawEmo = () => emo.replaceChildren(...EMOJIS.map((e) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(e === emoji), 'aria-label': e, onclick: () => { emoji = e; drawEmo(); } }, e)));
+  drawEmo();
+  const syncTipo = () => { platFld.hidden = tipo.value !== 'producto'; };
+  tipo.addEventListener('change', syncTipo); syncTipo();
+  const err = errBox();
+  modal(r ? 'Editar recompensa' : 'Nueva recompensa',
+    h('div', { class: 'form' }, h('div', { class: 'fld' }, h('span', { class: 'lb' }, 'Ícono'), emo),
+      field('Nombre', nombre), field('Descripción', desc),
+      h('div', { class: 'row2' }, field('Tipo', tipo), field('Costo en puntos', costo)), platFld,
+      h('div', { class: 'row2' }, field('Orden', orden, 'El número menor aparece primero.'), h('label', { class: 'sw', style: 'align-self:end' }, activa, 'Visible para socios')), err),
+    (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancelar'),
+      h('button', { class: 'btn primary rp', type: 'button', onclick: async () => {
+        const body = { nombre: nombre.value.trim(), descripcion: desc.value.trim(), tipo: tipo.value, costo: costo.value, emoji,
+          platillo_id: tipo.value === 'producto' && plat.value ? Number(plat.value) : null, activa: activa.checked, orden: Number(orden.value) || 0 };
+        try {
+          await api(r ? `/api/admin/club/recompensas/${r.id}` : '/api/admin/club/recompensas', { method: r ? 'PUT' : 'POST', body });
+          close(); toast('Guardado ✓'); onSaved();
+        } catch (e) { showErr(err, e.message); }
+      } }, 'Guardar')]);
+}
+
+/* ----- Avisos ----- */
+async function clubAvisos(box, refresh) {
+  const list = h('div', { class: 'clist' });
+  async function draw() {
+    const rows = await api('/api/admin/club/notificaciones');
+    list.replaceChildren(...(rows.length ? rows.map((n) => {
+      const pct = n.destinatarios ? Math.round((n.leidas / n.destinatarios) * 100) : 0;
+      return h('article', { class: 'aviso' },
+        h('span', { class: 'em', 'aria-hidden': 'true' }, (TIPO_N[n.tipo] || ['💬'])[0]),
+        h('div', { class: 't' }, h('b', {}, n.titulo), n.mensaje ? h('p', {}, n.mensaje) : null,
+          h('span', { class: 'muted' }, `${n.segmento === 'cliente' ? `Para ${n.cliente_nombre || 'un socio'}` : (SEG.find(([k]) => k === n.segmento) || [, n.segmento])[1]} · ${fechaLarga(n.created_at)}`),
+          h('div', { class: 'readbar', title: `${n.leidas} de ${n.destinatarios} lo vieron` }, h('i', { style: `width:${pct}%` }), h('span', {}, `👀 ${n.leidas}/${n.destinatarios} lo vieron (${pct}%)`))),
+        h('button', { class: 'btn sm danger', type: 'button', 'aria-label': `Borrar aviso ${n.titulo}`, onclick: async () => {
+          if (!(await ask('¿Borrar este aviso?', 'Desaparece de la campanita de los socios.', 'Sí, borrar'))) return;
+          try { await api(`/api/admin/club/notificaciones/${n.id}`, { method: 'DELETE' }); draw(); } catch (e) { fail(e); }
+        } }, icon('trash')));
+    }) : [h('div', { class: 'empty' }, icon('bell'), h('p', {}, 'Aún no envías avisos. Manda una promoción, un recordatorio o un regalo a tus socios.'))]));
+  }
+  box.replaceChildren(h('div', { class: 'pane-head', style: 'margin-bottom:12px' },
+    h('p', { class: 'muted', style: 'margin:0;max-width:60ch' }, 'Los avisos llegan a la campanita 🔔 de la tarjeta del socio y a su chip en el menú. Los socios que no aceptan promociones solo reciben avisos personales.'),
+    h('button', { class: 'btn primary rp', type: 'button', onclick: () => nuevoAviso({}, () => { draw().catch(() => {}); refresh(); }) }, icon('send'), 'Nuevo aviso')), list);
+  await draw();
+}
+
+function nuevoAviso({ cliente } = {}, onSent) {
+  let tipo = 'promo';
+  const titulo = h('input', { maxLength: 80, required: true, placeholder: 'Ej. ¡2x1 en hot dogs este martes!' });
+  const mensaje = h('textarea', { rows: 3, maxLength: 500, placeholder: 'Ej. Solo para socios del club, de 5 a 9 pm. Muestra tu tarjeta en caja.' });
+  const segmento = h('select', {}, SEG.map(([v, l]) => h('option', { value: v }, l)));
+  const regalo = h('input', { type: 'number', min: 0, step: 1, inputMode: 'numeric', value: 0 });
+  const alcance = h('p', { class: 'calc' }, cliente ? `Solo para ${cliente.nombre}` : 'Calculando a cuántos les llega…');
+  const tipos = h('div', { class: 'seg2 four' });
+  const prev = h('div', { class: 'nprev', 'aria-hidden': 'true' });
+  const drawPrev = () => prev.replaceChildren(h('span', { class: 'em' }, TIPO_N[tipo][0]),
+    h('div', {}, h('small', {}, 'Club Los Plebes · ahora'), h('b', {}, titulo.value || 'Título del aviso'), h('p', {}, mensaje.value || 'Así lo verá tu cliente en su celular.')));
+  const drawTipos = () => tipos.replaceChildren(...Object.entries(TIPO_N).map(([k, [e, l]]) =>
+    h('button', { type: 'button', class: 'rp', 'aria-pressed': String(tipo === k), onclick: () => { tipo = k; drawTipos(); drawPrev(); } }, `${e} ${l}`)));
+  const calc = async () => {
+    if (cliente) return;
+    try { const r = await api('/api/admin/club/notificaciones/alcance', { method: 'POST', body: { segmento: segmento.value } }); alcance.textContent = `📣 Les llegará a ${r.n} socio${r.n === 1 ? '' : 's'}`; } catch { alcance.textContent = ''; }
+  };
+  titulo.addEventListener('input', drawPrev); mensaje.addEventListener('input', drawPrev); segmento.addEventListener('change', calc);
+  drawTipos(); drawPrev(); calc();
+  const err = errBox();
+  modal(cliente ? `Aviso para ${cliente.nombre}` : 'Nuevo aviso a socios', h('div', { class: 'form' },
+    h('div', { class: 'fld' }, h('span', { class: 'lb' }, 'Tipo'), tipos),
+    cliente ? null : field('¿A quién?', segmento), alcance,
+    field('Título', titulo), field('Mensaje (opcional)', mensaje),
+    field('Regalar puntos junto con el aviso (opcional)', regalo, 'Ej. 20 puntos de regalo en su cumpleaños o para que regresen.'),
+    h('div', { class: 'fld' }, h('span', { class: 'lb' }, 'Vista previa'), prev), err),
+  (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancelar'),
+    h('button', { class: 'btn primary rp', type: 'button', onclick: async (e) => {
+      if (!titulo.value.trim()) { showErr(err, 'Escribe un título'); titulo.focus(); return; }
+      e.currentTarget.disabled = true;
+      try {
+        const r = await api('/api/admin/club/notificaciones', { method: 'POST', body: { titulo: titulo.value.trim(), mensaje: mensaje.value.trim(), tipo,
+          segmento: cliente ? 'cliente' : segmento.value, cliente_id: cliente?.id, puntos: Number(regalo.value) || 0 } });
+        close(); toast(`📣 Aviso enviado a ${r.destinatarios} socio${r.destinatarios === 1 ? '' : 's'}`); onSent?.();
+      } catch (ex) { e.currentTarget.disabled = false; showErr(err, ex.message); }
+    } }, icon('send'), 'Enviar aviso')]);
+}
+
+/* ----- Enlace y QR del club ----- */
+async function clubEnlace(box) {
+  box.replaceChildren(qrCard(`${location.origin}/club/`, { key: 'club', file: 'qr-club-los-plebes', title: 'Invita a tus clientes al club',
+    desc: 'Imprime este QR en tus mesas, tickets y bolsas: el cliente se registra en segundos y recibe sus puntos de bienvenida. En caja, búscalo por su teléfono o por el código de su tarjeta.' }));
+}

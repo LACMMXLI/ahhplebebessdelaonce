@@ -1,4 +1,4 @@
-import { h, api, ApiError, loadSettings, money, telHref, waHref, linkOrSoon } from './lib.js';
+import { h, api, ApiError, club, loadSettings, money, telHref, waHref, linkOrSoon } from './lib.js';
 import { icon } from './icons.js';
 import { embers, ripples, closeDialog, fly } from './fx.js';
 
@@ -132,7 +132,9 @@ function openSheet() {
 
 function renderSheet(state = {}) {
   const sheet = $('sheet');
+  const socio = settings.club_activo !== false ? club.get() : null;
   const profile = { nombre: '', telefono: '', tipo: 'llevar', notas: '', ...loadJson(PROFILE_KEY, {}) };
+  if (socio?.token) { profile.nombre ||= socio.nombre || ''; profile.telefono ||= socio.telefono || ''; }
   const keep = sheet.querySelector('form');
   if (keep) Object.assign(profile, Object.fromEntries(new FormData(keep)));
 
@@ -165,6 +167,7 @@ function renderSheet(state = {}) {
           h('label', {}, h('input', { type: 'radio', name: 'tipo', value: 'aqui', checked: profile.tipo === 'aqui' }), 'Comer aquí'))),
       h('div', { class: 'fld' }, h('label', { for: 'f-notas' }, 'Notas del pedido (opcional)'),
         h('textarea', { id: 'f-notas', name: 'notas', rows: 2, maxLength: 300, value: profile.notas || '' })),
+      clubHint(socio),
       state.error ? h('p', { class: 'err', role: 'alert' }, state.error) : null),
     h('div', { class: 'sheet-foot' },
       h('div', { class: 'sum' }, h('span', {}, 'Total'), h('span', {}, money(total()))),
@@ -174,6 +177,19 @@ function renderSheet(state = {}) {
       h('p', { class: 'hint' }, 'Se abrirá WhatsApp con tu pedido listo. El pago se hace al recibirlo.')));
   sheet.replaceChildren(form);
 }
+
+/* Puntos del club: aviso de cuánto se gana (o invitación a unirse). */
+function clubHint(socio) {
+  if (settings.club_activo === false || !hayLineas()) return null;
+  const ganas = Math.floor(total() / (settings.club_pesos_por_punto || 10));
+  if (socio?.token) {
+    return ganas > 0 ? h('div', { class: 'club-hint on' }, h('span', { 'aria-hidden': 'true' }, '⭐'),
+      h('p', {}, h('b', {}, `Ganarás ${ganas} puntos`), ' en tu tarjeta del club cuando entreguemos tu pedido.')) : null;
+  }
+  return h('a', { class: 'club-hint', href: '../club/#unirme' }, h('span', { 'aria-hidden': 'true' }, '👑'),
+    h('p', {}, h('b', {}, ganas > 0 ? `Gana ${ganas} puntos con este pedido` : 'Únete al Club Los Plebes'), ' · regístrate gratis y junta premios →'));
+}
+const hayLineas = () => [...cart].filter(([id]) => dishes.has(id)).length;
 
 function closeSheet() {
   clearTimeout(redirectTimer);
@@ -190,7 +206,7 @@ async function submit(e) {
   sending = true;
   renderSheet({ sending: true });
   try {
-    const r = await api('/api/orders', { method: 'POST', body: {
+    const r = await api('/api/orders', { method: 'POST', token: settings.club_activo !== false ? club.token : null, body: {
       ...perfil, notas: fd.get('notas'),
       items: [...cart].filter(([id]) => dishes.has(id)).map(([id, i]) => ({ id, cantidad: i.cantidad, nota: i.nota })),
     } });
@@ -212,6 +228,7 @@ function showDone(r) {
     h('div', { class: 'check' }, icon('check')),
     h('h2', { id: 'sheet-title' }, '¡Pedido enviado!'),
     h('span', { class: 'folio' }, `Folio #${r.folio} · ${money(r.total)}`),
+    r.puntos > 0 ? h('p', { class: 'club-won' }, `⭐ +${r.puntos} puntos se sumarán a tu tarjeta del club al entregar tu pedido`) : null,
     h('p', {}, wa ? 'Abriremos WhatsApp para que nos mandes tu pedido y lo confirmemos.' : 'Recibimos tu pedido. Te confirmaremos por teléfono.'),
     wa ? h('a', { class: 'btn-pill green rp', href: wa, target: '_blank', rel: 'noopener noreferrer' }, icon('waline'), 'Abrir WhatsApp') : null,
     h('button', { class: 'btn-pill rp', type: 'button', onclick: closeSheet }, 'Seguir viendo el menú')));
@@ -237,6 +254,7 @@ async function init() {
   live.hidden = false;
   live.textContent = settings.pedidos_activos ? 'Pedidos en línea' : 'Solo consulta';
   live.classList.toggle('off', !settings.pedidos_activos);
+  clubChip();
   if (!settings.pedidos_activos) {
     $('notice').replaceChildren(h('p', { class: 'notice' }, 'Por ahora no recibimos pedidos en línea. Puedes ver el menú y llamarnos.'));
   }
@@ -249,6 +267,26 @@ async function init() {
       h('p', {}, 'Revisa tu conexión e inténtalo de nuevo, o contáctanos directamente.'),
       h('div', { class: 'actions' }, h('button', { class: 'btn-pill rp', type: 'button', onclick: () => location.reload() }, 'Reintentar')),
       contactActions()));
+  }
+}
+
+/* Chip del club en el encabezado: puntos del socio o invitación a unirse. */
+async function clubChip() {
+  const chip = $('clubchip');
+  if (!chip || settings.club_activo === false) return;
+  const paint = (s) => {
+    chip.hidden = false;
+    chip.classList.toggle('in', Boolean(s?.token));
+    chip.textContent = s?.token ? `⭐ ${Number(s.puntos || 0).toLocaleString('es-MX')} pts` : '👑 Únete al club';
+    chip.setAttribute('aria-label', s?.token ? `Mi club: ${s.puntos || 0} puntos` : 'Únete al club de lealtad');
+  };
+  paint(club.get());
+  if (!club.token) return;
+  try {
+    const me = await api('/api/club/me', { token: club.token });
+    paint(club.save(null, me.cliente));
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) { club.clear(); paint(null); }
   }
 }
 

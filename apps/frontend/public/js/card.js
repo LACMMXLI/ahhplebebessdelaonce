@@ -1,4 +1,4 @@
-import { h, loadSettings, safeUrl, telHref, waHref, toast, linkOrSoon, DEFAULT_SETTINGS } from './lib.js';
+import { h, club, loadSettings, safeUrl, telHref, waHref, toast, linkOrSoon, DEFAULT_SETTINGS } from './lib.js';
 import { icon } from './icons.js';
 import { embers, reveal, ripples, sparks, pointerFx, parallax } from './fx.js';
 
@@ -71,7 +71,12 @@ function render(s) {
         h('span', {}, h('b', {}, 'Llamar ahora'), h('small', {}, s.telefono)), chev()),
       h('a', { class: 'pill google rp lift tilt', href: 'resenas/' }, icon('google'),
         h('span', {}, h('b', {}, 'Calificar'), h('small', {}, 'Google Reseñas')), chev())),
-    h('a', { class: 'row row-map first rp lift tilt rv', href: maps, ...external },
+    s.club_activo !== false ? h('a', { class: 'row row-club first rp lift tilt rv', href: 'club/' },
+      h('span', { class: 'row-ico club' }, icon('crown')),
+      h('span', { class: 'row-txt' }, h('b', {}, club.token ? 'Mi Club Los Plebes' : 'Únete al Club Los Plebes'),
+        h('small', {}, club.token && club.get()?.puntos != null ? `Tienes ${Number(club.get().puntos).toLocaleString('es-MX')} puntos · ve tus premios` : 'Gana puntos en cada compra y cámbialos por premios')),
+      h('span', { class: 'row-badge' }, club.token ? '⭐' : 'GRATIS'), chev()) : null,
+    h('a', { class: `row row-map${s.club_activo !== false ? '' : ' first'} rp lift tilt rv`, href: maps, ...external },
       h('span', { class: 'row-ico pin' }, icon('pin')),
       h('span', { class: 'row-txt' }, h('b', {}, 'Cómo llegar'), h('small', {}, s.direccion)),
       icon('map', 'art'), chev()),

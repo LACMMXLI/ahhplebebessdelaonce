@@ -14,6 +14,8 @@ export const config = {
   // Calificaciones permitidas por IP cada 15 min (anti-spam). Subirlo solo en pruebas.
   reviewsLimit: Number(env.RATE_LIMIT_REVIEWS) || 10,
   ordersLimit: Number(env.RATE_LIMIT_ORDERS) || 10,
+  // Registros por IP por hora e intentos fallidos de entrada al club cada 15 min.
+  clubLimit: Number(env.RATE_LIMIT_CLUB) || 10,
   trustProxy: Number(env.TRUST_PROXY ?? 1),
   // Zona horaria del negocio (para "hoy" en las estadísticas). Mexicali usa la del Pacífico.
   timezone: env.BUSINESS_TZ || 'America/Tijuana',

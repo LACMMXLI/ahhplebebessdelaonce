@@ -11,6 +11,7 @@ Pensado para móvil; el panel también se usa cómodo en escritorio.
 | **Tarjeta** | `/` | Réplica animada del diseño: logo neón, redes, menú, llamar, WhatsApp, cómo llegar, guardar contacto (.vcf) y compartir. Todos los iconos de redes se ven siempre; los que aún no tienen enlace avisan "estará disponible muy pronto" al tocarlos. Funciona aunque el backend esté caído. |
 | **Menú** | `/menu/` | Categorías, fotos, precios, "agotado", carrito con notas, pedido para llevar o comer aquí, confirmación y envío a WhatsApp. |
 | **Reseñas** | `/resenas/` | El cliente califica de 1 a 5 estrellas. **4-5★** → se le lleva directo al enlace de Google de tu negocio; **1-3★** → formulario privado de retroalimentación. |
+| **Club** | `/club/` | Club de lealtad: registro rápido, tarjeta de socio con QR y nivel, puntos, premios para canjear con código y avisos (ver abajo). |
 | **Panel** | `/admin/` | Pedidos en vivo (aviso con sonido, estados, historial, ventas de hoy), platillos con fotos, categorías, ajustes del negocio, **código QR y enlace para el NFC**, cambio de contraseña, y la pestaña **Reseñas** (métricas, mensajes de retroalimentación con fecha y contacto, estado "atendida"). |
 
 ## Piezas (cada una se despliega por separado)
@@ -105,6 +106,18 @@ La imagen es la misma en cualquier entorno: `API_URL` y `SITE_URL` se aplican al
 
 > **Aviso sobre las políticas de Google.** Google pide no "filtrar" reseñas (mandar a Google solo a quien califica bien);
 > si lo detecta puede eliminar reseñas o sancionar el perfil. Es una decisión del negocio; aquí solo se deja constancia.
+
+## Club de lealtad
+
+Página para clientes en **`/club/`** (enlazada desde la tarjeta y el menú) y pestaña **Club** en el panel.
+
+- **Registro en segundos:** nombre, teléfono, fecha de nacimiento y correo (opcional). El cliente vuelve a entrar con su teléfono + fecha de nacimiento; la sesión dura 180 días en su celular.
+- **Puntos:** 1 punto por cada $X (configurable en Ajustes). Se suman cuando un pedido hecho desde el menú con la sesión abierta se marca **Entregado** (y se retiran si luego se cancela). Las compras en mostrador se registran en Club → Socios → *Registrar compra*.
+- **Regalos automáticos:** puntos de bienvenida y de cumpleaños (una vez al año, en su mes).
+- **Niveles:** Bronce, Plata (500), Oro (1,500) y Leyenda (4,000) según los puntos ganados en total; canjear no baja de nivel.
+- **Recompensas:** productos del menú, descuentos o experiencias. El cliente canjea y recibe un código de 6 caracteres; en caja se busca en Club → Canjes y se marca *Entregar* (cancelar devuelve los puntos). El panel suena y avisa cuando alguien canjea.
+- **Avisos:** campañas a todos, por nivel, a cumpleañeros del mes, a quien no visita hace 30 días o a un socio, con regalo de puntos opcional. Llegan a la campanita de la tarjeta del socio. Quien desmarca "recibir promociones" solo recibe avisos personales. Desde la ficha del socio también hay botón de WhatsApp.
+- **Privacidad:** el dueño puede borrar a un socio y todos sus datos desde su ficha.
 
 ## Cómo funciona un pedido
 1. El cliente arma el carrito en `/menu/` (se guarda en su navegador).

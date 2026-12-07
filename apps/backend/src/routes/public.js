@@ -5,6 +5,8 @@ import { query, tx } from '../db.js';
 import { imageUrl, thumbUrl } from '../storage.js';
 import { HttpError, parse, wrap } from '../http.js';
 import { config } from '../config.js';
+import { optionalCliente } from '../auth.js';
+import { ajustesClub, puntosPorMonto } from '../club.js';
 
 const router = Router();
 
@@ -17,6 +19,10 @@ export async function loadSettings() {
 export const presentSettings = (s) => ({
   ...s,
   pedidos_activos: s.pedidos_activos !== 'false',
+  club_activo: s.club_activo !== 'false',
+  club_pesos_por_punto: Number(s.club_pesos_por_punto) || 10,
+  club_bono_registro: Number(s.club_bono_registro) || 0,
+  club_bono_cumple: Number(s.club_bono_cumple) || 0,
 });
 
 export const googleReviewUrl = (placeId) => `https://search.google.com/local/writereview?placeid=${encodeURIComponent(placeId)}`;
@@ -78,7 +84,7 @@ export function whatsappMessage(pedido, items) {
   return lines.join('\n');
 }
 
-router.post('/orders', orderLimiter, wrap(async (req, res) => {
+router.post('/orders', orderLimiter, optionalCliente, wrap(async (req, res) => {
   const body = parse(orderSchema, req.body);
   const settings = await loadSettings();
   if (settings.pedidos_activos === 'false') {
@@ -105,12 +111,18 @@ router.post('/orders', orderLimiter, wrap(async (req, res) => {
   }));
   const total = Math.round(items.reduce((s, i) => s + i.precio_unitario * i.cantidad, 0) * 100) / 100;
 
+  // Socio del club con sesión: el pedido queda ligado a su tarjeta para sumar puntos al entregarse.
+  const club = ajustesClub(settings);
+  const socio = req.clienteId && club.activo
+    ? (await query('SELECT id, codigo FROM clientes WHERE id=$1 AND activo', [req.clienteId])).rows[0] : null;
+
   const pedido = await tx(async (db) => {
     const p = (await db.query(
-      `INSERT INTO pedidos (cliente_nombre, cliente_telefono, tipo, notas, total)
-       VALUES ($1,$2,$3,$4,$5) RETURNING id, cliente_nombre, tipo, notas, total`,
-      [body.nombre, body.telefono, body.tipo, body.notas, total]
+      `INSERT INTO pedidos (cliente_nombre, cliente_telefono, tipo, notas, total, cliente_id)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, cliente_nombre, tipo, notas, total`,
+      [body.nombre, body.telefono, body.tipo, body.notas, total, socio?.id ?? null]
     )).rows[0];
+    if (socio) await db.query('UPDATE clientes SET ultima_actividad=now() WHERE id=$1', [socio.id]);
     for (const i of items) {
       await db.query(
         `INSERT INTO pedido_items (pedido_id, platillo_id, nombre, precio_unitario, cantidad, nota)
@@ -122,10 +134,11 @@ router.post('/orders', orderLimiter, wrap(async (req, res) => {
   });
 
   const digits = String(settings.whatsapp || '').replace(/\D/g, '');
-  const text = whatsappMessage(pedido, items);
+  const text = whatsappMessage(pedido, items) + (socio ? `\nSocio del club: ${socio.codigo}` : '');
   res.status(201).json({
     folio: pedido.id,
     total,
+    puntos: socio ? puntosPorMonto(total, club.pesos_por_punto) : 0,
     whatsapp_url: digits ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : null,
   });
 }));
