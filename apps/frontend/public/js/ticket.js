@@ -84,7 +84,7 @@ function build(doc, p, tipo, negocio, opts) {
   }
 
   add(
-    el('div', 'c', el('h1', '', negocio.nombre || 'Los Plebes de la Once')),
+    el('div', 'c', el('h1', '', negocio.nombre || 'Fatboy')),
     negocio.direccion ? el('div', 'c small', negocio.direccion) : null,
     negocio.telefono ? el('div', 'c small', `Tel. ${negocio.telefono}`) : null,
     el('hr', 'hr'),

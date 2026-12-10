@@ -84,7 +84,8 @@ test('seed: el menú trae el catálogo completo (promociones ocultas, sin platil
   const ocultas = await query("SELECT count(*)::int AS n FROM platillos p JOIN categorias c ON c.id = p.categoria_id WHERE c.nombre = 'Promociones' AND NOT p.activo");
   assert.equal(ocultas.rows[0].n, 4);
   const adm = await api('/api/settings');
-  assert.equal(adm.json.nombre, 'Los Plebes de la Once', 'la migración 002 actualiza el nombre');
+  assert.equal(adm.json.nombre, 'Fatboy', 'la migración 009 pone el nombre nuevo');
+  assert.equal(adm.json.slogan, 'El Rey del Sabor');
   assert.equal(adm.json.telefono, '686 202 9161');
   assert.equal(adm.json.whatsapp, '526862029161');
   assert.equal(adm.json.facebook, '');

@@ -17,7 +17,7 @@ function vcard(s) {
   }
   rows.push('END:VCARD');
   const blob = new Blob([`${rows.join('\r\n')}\r\n`], { type: 'text/vcard;charset=utf-8' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: 'Los-Plebes-de-la-Once.vcf' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: 'Fatboy-El-Rey-del-Sabor.vcf' });
   document.body.append(a);
   a.click();
   a.remove();
@@ -73,7 +73,7 @@ function render(s) {
         h('span', {}, h('b', {}, 'Calificar'), h('small', {}, 'Google Reseñas')), chev())),
     s.club_activo !== false ? h('a', { class: 'row row-club first rp lift tilt rv', href: 'club/' },
       h('span', { class: 'row-ico club' }, icon('crown')),
-      h('span', { class: 'row-txt' }, h('b', {}, club.token ? 'Mi Club Los Plebes' : 'Únete al Club Los Plebes'),
+      h('span', { class: 'row-txt' }, h('b', {}, club.token ? 'Mi Club Fatboy' : 'Únete al Club Fatboy'),
         h('small', {}, club.token && club.get()?.puntos != null ? `Tienes ${Number(club.get().puntos).toLocaleString('es-MX')} puntos · ve tus premios` : 'Gana puntos en cada compra y cámbialos por premios')),
       h('span', { class: 'row-badge' }, club.token ? '⭐' : 'GRATIS'), chev()) : null,
     h('a', { class: `row row-map${s.club_activo !== false ? '' : ' first'} rp lift tilt rv`, href: maps, ...external },

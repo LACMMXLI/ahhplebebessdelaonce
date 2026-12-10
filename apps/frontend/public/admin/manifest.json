@@ -1,6 +1,6 @@
 {
-  "name": "Panel · Los Plebes de la Once",
-  "short_name": "Panel Plebes",
+  "name": "Panel · Fatboy",
+  "short_name": "Panel Fatboy",
   "description": "Pedidos, impresión de tickets, club y ajustes del negocio",
   "id": "/admin/",
   "start_url": "/admin/",

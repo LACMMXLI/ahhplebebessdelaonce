@@ -187,7 +187,7 @@ function clubHint(socio) {
       h('p', {}, h('b', {}, `Ganarás ${ganas} puntos`), ' en tu tarjeta del club cuando entreguemos tu pedido.')) : null;
   }
   return h('a', { class: 'club-hint', href: '../club/#unirme' }, h('span', { 'aria-hidden': 'true' }, '👑'),
-    h('p', {}, h('b', {}, ganas > 0 ? `Gana ${ganas} puntos con este pedido` : 'Únete al Club Los Plebes'), ' · regístrate gratis y junta premios →'));
+    h('p', {}, h('b', {}, ganas > 0 ? `Gana ${ganas} puntos con este pedido` : 'Únete al Club Fatboy'), ' · regístrate gratis y junta premios →'));
 }
 const hayLineas = () => [...cart].filter(([id]) => dishes.has(id)).length;
 

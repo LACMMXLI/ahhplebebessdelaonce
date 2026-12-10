@@ -42,7 +42,7 @@ function logout(msg) {
   clearInterval(pollTimer);
   state.negocio = null;
   try { wakeLock?.release(); } catch { /* ignorar */ }
-  document.title = 'Panel · Los Plebes de la Once';
+  document.title = 'Panel · Fatboy';
   renderLogin(msg);
 }
 
@@ -130,7 +130,7 @@ function renderShell() {
   const navBtn = (k, label, ic) => h('button', { class: 'nav rp', type: 'button', dataset: { v: k }, onclick: () => go(k) },
     icon(ic), label, (k === 'pedidos' || k === 'resenas' || k === 'club') ? h('span', { class: `badge${k === 'resenas' ? ' amber' : k === 'club' ? ' gold' : ''}`, hidden: true }, '0') : null);
   const side = h('aside', { class: 'side', 'aria-label': 'Navegación' },
-    h('div', { class: 'brand' }, h('img', { src: '../assets/logo.webp', alt: '' }), h('div', {}, h('b', {}, 'Los Plebes'), h('small', {}, 'Panel del negocio'))),
+    h('div', { class: 'brand' }, h('img', { src: '../assets/logo.webp', alt: '' }), h('div', {}, h('b', {}, 'Fatboy'), h('small', {}, 'Panel del negocio'))),
     ...TABS.map(([k, l, i]) => navBtn(k, l, i)),
     h('div', { class: 'sp' }),
     h('a', { class: 'nav rp', href: '../menu/', target: '_blank', rel: 'noopener' }, icon('external'), 'Ver menú'),
@@ -178,7 +178,7 @@ async function poll() {
     if (r.nuevos > 0) autoPrint();
     lastNuevos = r.nuevos;
     if (state.nuevos !== r.nuevos) { state.nuevos = r.nuevos; state.drawNav?.(); }
-    document.title = `${r.nuevos ? `(${r.nuevos}) ` : ''}Panel · Los Plebes de la Once`;
+    document.title = `${r.nuevos ? `(${r.nuevos}) ` : ''}Panel · Fatboy`;
   } catch { /* se reintenta en el siguiente ciclo */ }
   try {
     const rv = await api('/api/admin/resenas/resumen');
@@ -242,7 +242,7 @@ function waCliente(p, neg) {
   if (d.length === 10) d = `52${d}`;
   if (d.length < 11) return null;
   const nombre = String(p.cliente_nombre).split(/\s+/)[0];
-  const texto = `¡Hola ${nombre}! 🍔 Tu pedido #${p.id} de ${neg?.nombre || 'Los Plebes de la Once'} ya está LISTO. Pasa a recogerlo cuando gustes.`
+  const texto = `¡Hola ${nombre}! 🍔 Tu pedido #${p.id} de ${neg?.nombre || 'Fatboy'} ya está LISTO. Pasa a recogerlo cuando gustes.`
     + (p.codigo ? `\nSíguelo aquí: ${location.origin}/pedido/?c=${p.codigo}` : '');
   return `https://wa.me/${d}?text=${encodeURIComponent(texto)}`;
 }
@@ -765,7 +765,7 @@ async function viewAjustes(pane) {
         field('YouTube', inp('youtube', { type: 'url', placeholder: 'https://youtube.com/@…' })))),
     err, h('div', {}, save));
   pane.replaceChildren(h('div', { class: 'pane-head' }, h('h2', {}, 'Ajustes')),
-    qrCard(`${location.origin}/`, { key: 'tarjeta', file: 'qr-los-plebes', title: 'Tu tarjeta: enlace, QR y NFC',
+    qrCard(`${location.origin}/`, { key: 'tarjeta', file: 'qr-fatboy', title: 'Tu tarjeta: enlace, QR y NFC',
       desc: 'Graba este enlace en tu etiqueta NFC e imprime el QR para tu local, tus mesas y tus bolsas.' }),
     form);
 }
@@ -941,7 +941,7 @@ async function socioDetalle(id, onChange) {
   async function draw() {
     const d = await api(`/api/admin/club/clientes/${id}`);
     const c = d.cliente;
-    const wa = `https://wa.me/52${c.telefono}?text=${encodeURIComponent(`¡Hola ${c.nombre.split(' ')[0]}! Te escribimos de Los Plebes de la Once 🍔 Tienes ${c.puntos} puntos en tu tarjeta del club.`)}`;
+    const wa = `https://wa.me/52${c.telefono}?text=${encodeURIComponent(`¡Hola ${c.nombre.split(' ')[0]}! Te escribimos de Fatboy 🍔 Tienes ${c.puntos} puntos en tu tarjeta del club.`)}`;
     const vip = h('div', { class: `mini-vip ${c.nivel.clave}` },
       h('div', {}, h('small', {}, `${NIVEL_ICO[c.nivel.clave]} ${c.nivel.nombre}`), h('b', {}, c.nombre), h('code', {}, c.codigo)),
       h('div', { class: 'p' }, h('b', {}, c.puntos.toLocaleString('es-MX')), h('small', {}, 'puntos')));
@@ -1176,7 +1176,7 @@ function nuevoAviso({ cliente } = {}, onSent) {
   const tipos = h('div', { class: 'seg2 four' });
   const prev = h('div', { class: 'nprev', 'aria-hidden': 'true' });
   const drawPrev = () => prev.replaceChildren(h('span', { class: 'em' }, TIPO_N[tipo][0]),
-    h('div', {}, h('small', {}, 'Club Los Plebes · ahora'), h('b', {}, titulo.value || 'Título del aviso'), h('p', {}, mensaje.value || 'Así lo verá tu cliente en su celular.')));
+    h('div', {}, h('small', {}, 'Club Fatboy · ahora'), h('b', {}, titulo.value || 'Título del aviso'), h('p', {}, mensaje.value || 'Así lo verá tu cliente en su celular.')));
   const drawTipos = () => tipos.replaceChildren(...Object.entries(TIPO_N).map(([k, [e, l]]) =>
     h('button', { type: 'button', class: 'rp', 'aria-pressed': String(tipo === k), onclick: () => { tipo = k; drawTipos(); drawPrev(); } }, `${e} ${l}`)));
   const calc = async () => {
@@ -1206,6 +1206,6 @@ function nuevoAviso({ cliente } = {}, onSent) {
 
 /* ----- Enlace y QR del club ----- */
 async function clubEnlace(box) {
-  box.replaceChildren(qrCard(`${location.origin}/club/`, { key: 'club', file: 'qr-club-los-plebes', title: 'Invita a tus clientes al club',
+  box.replaceChildren(qrCard(`${location.origin}/club/`, { key: 'club', file: 'qr-club-fatboy', title: 'Invita a tus clientes al club',
     desc: 'Imprime este QR en tus mesas, tickets y bolsas: el cliente se registra en segundos y recibe sus puntos de bienvenida. En caja, búscalo por su teléfono o por el código de su tarjeta.' }));
 }

@@ -329,7 +329,7 @@ async function showGuest() {
     h('section', { class: 'hero-c' },
       h('div', { class: 'demo' }, vipCard({ nombre: 'Tu nombre aquí', codigo: 'PL······', puntos: 250, nivel: { clave: 'oro', nombre: 'Oro', emoji: '🥇' } }, { demo: true })),
       h('h1', {}, 'Come rico y ', h('span', {}, 'gana premios')),
-      h('p', {}, 'Únete gratis al Club Los Plebes en 20 segundos: junta puntos con cada compra y cámbialos por comida y sorpresas.')),
+      h('p', {}, 'Únete gratis al Club Fatboy en 20 segundos: junta puntos con cada compra y cámbialos por comida y sorpresas.')),
     h('div', { class: 'perks' },
       perk('🎁', info.bono_registro ? `${info.bono_registro} pts de regalo` : 'Regalo de bienvenida', 'Al crear tu tarjeta'),
       perk('⭐', `1 punto por cada $${info.pesos_por_punto}`, 'En el menú o en caja'),

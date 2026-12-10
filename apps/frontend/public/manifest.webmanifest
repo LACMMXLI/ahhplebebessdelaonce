@@ -1,7 +1,7 @@
 {
-  "name": "Los Plebes de la Once",
-  "short_name": "Los Plebes",
-  "description": "Menú, pedidos por WhatsApp y ubicación de Los Plebes de la Once",
+  "name": "Fatboy",
+  "short_name": "Fatboy",
+  "description": "Menú, pedidos por WhatsApp y ubicación de Fatboy",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#08090b",
