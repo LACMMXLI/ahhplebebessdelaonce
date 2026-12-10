@@ -38,7 +38,14 @@ const ICONS = {
   sliders: V('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>', '0 0 24 24', STROKE),
   lock: V('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', '0 0 24 24', STROKE),
   external: V('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', '0 0 24 24', STROKE),
-  bell: V('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>', '0 0 24 24', STROKE),
+  gift: V('<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>', '0 0 24 24', STROKE),
+  users: V('<circle cx="9" cy="8" r="3.500"/><path d="M2.5 20a6.500 6.500 0 0 1 13 0"/><path d="M16 4.600a3.500 3.500 0 0 1 0 6.800M18 14c2 .7 3.500 2.900 3.500 6"/>', '0 0 24 24', STROKE),
+  qr: V('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>', '0 0 24 24', STROKE),
+  logout: V('<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 16l4-4-4-4M20 12H9"/>', '0 0 24 24', STROKE),
+  send: V('<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>', '0 0 24 24', STROKE),
+    bell: V('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>', '0 0 24 24', STROKE),
+
+  star: V('<path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/>', '0 0 24 24', 'fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"'),
 
   /* ---- Ilustraciones decorativas del diseño ---- */
   map: V('<path d="M8 30 36 22l26 8 26-8 22 8v46l-22-8-26 8-26-8-28 8z" fill="#cfd5dc"/><path d="M8 30 36 22v46L8 76z" fill="#5fb85a"/><path d="M36 22l26 8v46L36 68z" fill="#4a9be0"/><path d="m62 30 26-8v46l-26 8z" fill="#f2c64a"/><path d="m88 22 22 8v46l-22-8z" fill="#7fc66a"/><path d="M36 22l26 8M62 30l26-8" stroke="#fff" stroke-width="1.500" opacity=".7"/><g transform="translate(62 2)"><path d="M18 0C8 0 1 7.500 1 17c0 12 17 30 17 30s17-18 17-30C35 7.500 28 0 18 0z" fill="#e0262e"/><circle cx="18" cy="17" r="6" fill="#fff"/></g>', '0 0 118 84'),

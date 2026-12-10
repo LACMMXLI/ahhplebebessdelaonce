@@ -58,8 +58,8 @@ export async function api(path, { method = 'GET', body, form, token, timeout = 1
 
 /* ---------- Ajustes del negocio, con respaldo si el backend no responde ---------- */
 export const DEFAULT_SETTINGS = {
-  nombre: 'Los Plebes de la Once',
-  slogan: 'Donde el antojo se vuelve arte',
+  nombre: 'Fatboy',
+  slogan: 'El Rey del Sabor',
   telefono: '686 202 9161',
   whatsapp: '526862029161',
   direccion: 'Prolongación H. Colegio Militar #1242, Col. Voluntad, Mexicali, B.C.',
@@ -115,3 +115,32 @@ export function toast(message, kind = 'ok') {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 3800);
 }
+
+/* ---------- Sesión del club de lealtad (se guarda en el celular del cliente) ---------- */
+const CLUB_KEY = 'plebes_club_v1';
+export const club = {
+  get() { try { return JSON.parse(localStorage.getItem(CLUB_KEY)) || null; } catch { return null; } },
+  save(token, cliente) {
+    const prev = club.get() || {};
+    const data = { token: token || prev.token, nombre: cliente.nombre, telefono: cliente.telefono, puntos: cliente.puntos, codigo: cliente.codigo };
+    try { localStorage.setItem(CLUB_KEY, JSON.stringify(data)); } catch { /* sin almacenamiento */ }
+    return data;
+  },
+  clear() { try { localStorage.removeItem(CLUB_KEY); } catch { /* ignorar */ } },
+  get token() { return club.get()?.token || null; },
+};
+
+/* ---------- Pedidos que el cliente sigue desde este celular ---------- */
+const ORD_KEY = 'plebes_pedidos_v1';
+const FINAL = ['entregado', 'cancelado'];
+const readOrders = () => {
+  try { return (JSON.parse(localStorage.getItem(ORD_KEY)) || []).filter((o) => Date.now() - o.at < 24 * 3600e3); } catch { return []; }
+};
+const writeOrders = (l) => { try { localStorage.setItem(ORD_KEY, JSON.stringify(l.slice(0, 5))); } catch { /* sin almacenamiento */ } };
+export const trackedOrders = {
+  add(codigo, folio) { writeOrders([{ codigo, folio, estado: 'nuevo', at: Date.now() }, ...readOrders().filter((o) => o.codigo !== codigo)]); },
+  update(codigo, estado) { writeOrders(readOrders().map((o) => (o.codigo === codigo ? { ...o, estado } : o))); },
+  remove(codigo) { writeOrders(readOrders().filter((o) => o.codigo !== codigo)); },
+  /** El pedido más reciente que todavía no se entrega (últimas 12 horas). */
+  active() { return readOrders().find((o) => !FINAL.includes(o.estado) && Date.now() - o.at < 12 * 3600e3) || null; },
+};
