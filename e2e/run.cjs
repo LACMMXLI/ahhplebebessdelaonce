@@ -92,7 +92,7 @@ async function apiJson(p, { method = 'GET', body, token } = {}) {
   const VIEWPORTS = [[360, 640, 'móvil chico'], [390, 844, 'móvil'], [768, 1024, 'tableta'], [1280, 800, 'escritorio']];
   console.log('\n▶ Páginas por tamaño de pantalla (sin errores, sin desborde, accesibilidad)');
   for (const [w, h, label] of VIEWPORTS) {
-    for (const [route, name] of [['/', 'tarjeta'], ['/menu/', 'menú'], ['/resenas/', 'reseñas'], ['/club/', 'club'], ['/admin/', 'login admin']]) {
+    for (const [route, name] of [['/', 'tarjeta'], ['/menu/', 'menú'], ['/resenas/', 'reseñas'], ['/club/', 'club'], ['/pedido/?c=NOEXISTE1234', 'seguimiento'], ['/admin/', 'login admin']]) {
       await step(`${name} · ${label} ${w}×${h}`, async () => {
         const ctx = await browser.newContext(ctxOpts(w, h));
         const page = await ctx.newPage();

@@ -27,6 +27,7 @@ Object.assign(process.env, {
   S3_PUBLIC_URL: 'https://files.example.com',
   RATE_LIMIT_REVIEWS: '1000',
   RATE_LIMIT_CLUB: '1000',
+  RATE_LIMIT_ORDERS: '1000',
 });
 
 const { pool, migrate, query } = await import('../src/db.js');
@@ -208,6 +209,60 @@ test('pedidos: el precio sale de la BD, no del cliente', async () => {
     body: { categoria_id: snacks.id, nombre: 'Papas XL', precio: 99, activo: true } });
   const sigue = (await api('/api/admin/pedidos', { auth: true })).json[0];
   assert.equal(sigue.items.find((i) => i.nombre === 'Papas').precio_unitario, 40);
+});
+
+test('pedidos: seguimiento del cliente, impresión única y tiempos por estado', async () => {
+  const r = await api('/api/orders', { method: 'POST', body: { nombre: 'Rosa María López', telefono: '6863334444', tipo: 'llevar',
+    items: [{ id: burger.platillo.id, cantidad: 1, nota: 'bien dorada' }] } });
+  assert.equal(r.status, 201);
+  assert.match(r.json.codigo, /^[A-Za-z0-9]{12}$/);
+
+  const t1 = await api(`/api/orders/${r.json.codigo}`);
+  assert.equal(t1.status, 200);
+  assert.equal(t1.json.folio, r.json.folio);
+  assert.equal(t1.json.estado, 'nuevo');
+  assert.equal(t1.json.nombre, 'Rosa'); // solo el primer nombre
+  assert.equal(t1.json.telefono, undefined);
+  assert.equal(t1.json.items[0].nota, 'bien dorada');
+  assert.equal(t1.json.minutos_estimados, 20);
+  assert.ok(t1.json.tiempos.recibido);
+  assert.equal(t1.json.tiempos.listo, null);
+  assert.equal((await api('/api/orders/NOEXISTE123456')).status, 404);
+  assert.equal((await api(`/api/orders/${r.json.folio}`)).status, 404); // el folio no sirve para espiar pedidos
+
+  // impresión automática: solo el primer equipo la aparta
+  const a = await api(`/api/admin/pedidos/${r.json.folio}/impreso`, { method: 'POST', auth: true, body: { auto: true } });
+  assert.equal(a.json.imprimir, true);
+  const b = await api(`/api/admin/pedidos/${r.json.folio}/impreso`, { method: 'POST', auth: true, body: { auto: true } });
+  assert.equal(b.json.imprimir, false);
+  const re = await api(`/api/admin/pedidos/${r.json.folio}/impreso`, { method: 'POST', auth: true, body: {} });
+  assert.equal(re.json.imprimir, true); // reimpresión manual siempre se permite
+  assert.equal((await api('/api/admin/pedidos/999999/impreso', { method: 'POST', auth: true, body: { auto: true } })).status, 404);
+  assert.equal((await api(`/api/admin/pedidos/${r.json.folio}/impreso`, { method: 'POST', body: {} })).status, 401);
+
+  for (const e of ['preparando', 'listo']) await api(`/api/admin/pedidos/${r.json.folio}/estado`, { method: 'PATCH', auth: true, body: { estado: e } });
+  const t2 = (await api(`/api/orders/${r.json.codigo}`)).json;
+  assert.equal(t2.estado, 'listo');
+  assert.ok(t2.tiempos.preparando && t2.tiempos.listo);
+  const lista = (await api('/api/admin/pedidos?estado=listo', { auth: true })).json;
+  const mio = lista.find((p) => p.id === r.json.folio);
+  assert.ok(mio.impreso_at && mio.listo_at && mio.codigo);
+
+  await api(`/api/admin/pedidos/${r.json.folio}/estado`, { method: 'PATCH', auth: true, body: { estado: 'entregado' } });
+  assert.ok((await api(`/api/orders/${r.json.codigo}`)).json.tiempos.entregado);
+  await api(`/api/admin/pedidos/${r.json.folio}/estado`, { method: 'PATCH', auth: true, body: { estado: 'nuevo' } }); // reabrir limpia tiempos
+  const t3 = (await api(`/api/orders/${r.json.codigo}`)).json;
+  assert.equal(t3.tiempos.listo, null);
+  assert.equal(t3.tiempos.entregado, null);
+  await api(`/api/admin/pedidos/${r.json.folio}/estado`, { method: 'PATCH', auth: true, body: { estado: 'cancelado' } });
+  assert.ok((await api(`/api/orders/${r.json.codigo}`)).json.tiempos.cancelado);
+
+  // tiempo estimado configurable
+  assert.equal((await api('/api/admin/ajustes', { method: 'PUT', auth: true, body: { pedido_minutos: 0 } })).status, 400);
+  await api('/api/admin/ajustes', { method: 'PUT', auth: true, body: { pedido_minutos: 25 } });
+  assert.equal((await api('/api/settings')).json.pedido_minutos, 25);
+  await api('/api/admin/ajustes', { method: 'PUT', auth: true, body: { pedido_minutos: 20 } });
+  await query('DELETE FROM pedidos WHERE id=$1', [r.json.folio]); // no altera los conteos de las demás pruebas
 });
 
 test('pedidos: validaciones y platillos no disponibles', async () => {

@@ -138,7 +138,8 @@ router.get('/pedidos', wrap(async (req, res) => {
   const where = GRUPOS[estado] ? `WHERE ${GRUPOS[estado]}` : estado ? 'WHERE p.estado = $2' : '';
   const params = estado && !GRUPOS[estado] ? [limit, estado] : [limit];
   const { rows } = await query(
-    `SELECT p.*, COALESCE(json_agg(json_build_object(
+    `SELECT p.*, (SELECT c.codigo FROM clientes c WHERE c.id = p.cliente_id) AS socio_codigo,
+            COALESCE(json_agg(json_build_object(
               'nombre', i.nombre, 'cantidad', i.cantidad, 'precio_unitario', i.precio_unitario, 'nota', i.nota)
               ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
      FROM pedidos p LEFT JOIN pedido_items i ON i.pedido_id = p.id
@@ -165,13 +166,34 @@ router.patch('/pedidos/:id/estado', wrap(async (req, res) => {
   const { estado } = parse(z.object({ estado: z.enum(ESTADOS) }), req.body);
   const s = ajustesClub(await loadSettings());
   const pedido = await tx(async (db) => {
-    const { rows } = await db.query('UPDATE pedidos SET estado=$1, updated_at=now() WHERE id=$2 RETURNING *', [estado, idParam(req)]);
+    // Guarda la hora de cada paso; al reabrir (volver a "nuevo") se limpian los tiempos.
+    const { rows } = await db.query(
+      `UPDATE pedidos SET estado=$1, updated_at=now(),
+         preparando_at = CASE WHEN $1='nuevo' THEN NULL WHEN $1='preparando' THEN now() ELSE preparando_at END,
+         listo_at      = CASE WHEN $1 IN ('nuevo','preparando') THEN NULL WHEN $1='listo' THEN now() ELSE listo_at END,
+         entregado_at  = CASE WHEN $1='entregado' THEN now() WHEN $1='cancelado' THEN entregado_at ELSE NULL END,
+         cancelado_at  = CASE WHEN $1='cancelado' THEN now() ELSE NULL END
+       WHERE id=$2 RETURNING *`, [estado, idParam(req)]);
     if (!rows[0]) throw new HttpError(404, 'Pedido no encontrado');
     // Socio del club: suma puntos al entregar y los retira si se cancela después.
     const pts = await puntosDePedido(db, rows[0].id, s.pesos_por_punto);
     return { ...rows[0], puntos_otorgados: rows[0].puntos_otorgados + pts };
   });
   res.json(pedido);
+}));
+
+/* Marca un pedido como impreso. Con {auto:true} solo lo "aparta" si nadie lo imprimió antes:
+   así, aunque haya dos equipos con impresión automática, cada pedido sale una sola vez. */
+router.post('/pedidos/:id/impreso', wrap(async (req, res) => {
+  const { auto } = parse(z.object({ auto: z.boolean().optional().default(false) }), req.body ?? {});
+  const id = idParam(req);
+  const { rows } = await query(
+    `UPDATE pedidos SET impreso_at=now() WHERE id=$1 ${auto ? 'AND impreso_at IS NULL' : ''} RETURNING id, impreso_at`, [id]);
+  if (!rows[0]) {
+    if (!auto || !(await query('SELECT 1 FROM pedidos WHERE id=$1', [id])).rows[0]) throw new HttpError(404, 'Pedido no encontrado');
+    return res.json({ imprimir: false });
+  }
+  res.json({ imprimir: true, impreso_at: rows[0].impreso_at });
 }));
 
 /* ---------- Ajustes del negocio ---------- */
@@ -189,6 +211,7 @@ const ajustesSchema = z.object({
   club_pesos_por_punto: z.coerce.number().int().min(1).max(10000),
   club_bono_registro: z.coerce.number().int().min(0).max(100000),
   club_bono_cumple: z.coerce.number().int().min(0).max(100000),
+  pedido_minutos: z.coerce.number().int().min(1, 'Mínimo 1 minuto').max(240),
   google_place_id: z.string().trim().max(120).refine((v) => v === '' || /^[A-Za-z0-9_-]{10,120}$/.test(v), 'El ID de lugar de Google no parece válido (solo letras, números, guion y guion bajo)'),
 }).partial();
 

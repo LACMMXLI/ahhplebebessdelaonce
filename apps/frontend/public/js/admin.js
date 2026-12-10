@@ -2,11 +2,12 @@ import { h, api as rawApi, ApiError, money, toast } from './lib.js';
 import { icon } from './icons.js';
 import { ripples, closeDialog } from './fx.js';
 import qrcode from './vendor/qrcode.js';
+import { MODOS, imprimirPedido, imprimirPrueba, printCfg, savePrintCfg } from './ticket.js';
 
 const app = document.getElementById('app');
 const TOKEN_KEY = 'plebes_admin_token';
 let token = null;
-try { token = sessionStorage.getItem(TOKEN_KEY); } catch { /* sin almacenamiento */ }
+try { token = sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY); } catch { /* sin almacenamiento */ }
 
 let view = 'pedidos';
 let pollTimer;
@@ -14,7 +15,7 @@ let lastNuevos = null;
 let lastResenas = null;
 let lastCanjes = null;
 let audioCtx;
-const state = { canjes: 0, refreshClub: null, nuevos: 0, resenas: 0, online: true, refreshOrders: null, refreshResenas: null, drawNav: null, go: null };
+const state = { negocio: null, installPrompt: null, canjes: 0, refreshClub: null, nuevos: 0, resenas: 0, online: true, refreshOrders: null, refreshResenas: null, drawNav: null, go: null };
 
 /* ---------- Acceso a la API con la sesión ---------- */
 async function api(path, opts = {}) {
@@ -37,8 +38,10 @@ function setOnline(ok) {
 
 function logout(msg) {
   token = null; lastNuevos = null; lastResenas = null; lastCanjes = null; state.canjes = 0; state.nuevos = 0; state.resenas = 0;
-  try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* ignorar */ }
+  try { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch { /* ignorar */ }
   clearInterval(pollTimer);
+  state.negocio = null;
+  try { wakeLock?.release(); } catch { /* ignorar */ }
   document.title = 'Panel · Los Plebes de la Once';
   renderLogin(msg);
 }
@@ -103,7 +106,7 @@ function renderLogin(msg) {
       try {
         const r = await rawApi('/api/auth/login', { method: 'POST', body: { email: fd.get('email'), password: fd.get('password') } });
         token = r.token; state.email = r.user.email;
-        try { sessionStorage.setItem(TOKEN_KEY, token); } catch { /* ignorar */ }
+        try { (fd.get('recordar') ? localStorage : sessionStorage).setItem(TOKEN_KEY, token); } catch { /* ignorar */ }
         try { audioCtx ??= new (window.AudioContext || window.webkitAudioContext)(); } catch { /* sin audio */ } // se habilita con este gesto
         renderShell();
       } catch (ex) { showErr(err, ex.message); btn.disabled = false; }
@@ -113,6 +116,7 @@ function renderLogin(msg) {
       h('p', { class: 'sub' }, 'Pedidos, platillos y ajustes del negocio'),
       field('Correo', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'username', inputMode: 'email' })),
       field('Contraseña', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
+      sw('Mantener la sesión en este equipo (PC de caja)', { name: 'recordar', value: '1' }),
       err, btn)));
 }
 
@@ -158,16 +162,20 @@ function renderShell() {
   clearInterval(pollTimer);
   pollTimer = setInterval(poll, 10000);
   poll();
+  keepAwake();
 }
 
 async function poll() {
-  if (!token || document.hidden) return;
+  // Con impresión automática se sigue revisando aunque la ventana esté minimizada.
+  if (!token || (document.hidden && !printCfg().auto)) return;
   try {
     const r = await api('/api/admin/pedidos/resumen');
     if (lastNuevos !== null && r.nuevos > lastNuevos) {
       beep(); toast('🔔 ¡Llegó un pedido nuevo!');
+      avisoEscritorio('🔔 ¡Llegó un pedido nuevo!', `Tienes ${r.nuevos} pedido${r.nuevos === 1 ? '' : 's'} por atender`);
       state.refreshOrders?.();
     }
+    if (r.nuevos > 0) autoPrint();
     lastNuevos = r.nuevos;
     if (state.nuevos !== r.nuevos) { state.nuevos = r.nuevos; state.drawNav?.(); }
     document.title = `${r.nuevos ? `(${r.nuevos}) ` : ''}Panel · Los Plebes de la Once`;
@@ -192,6 +200,90 @@ async function poll() {
   } catch { /* se reintenta en el siguiente ciclo */ }
 }
 
+/* ---------- Equipo de caja: impresión automática, avisos y pantalla encendida ---------- */
+async function negocio(force = false) {
+  if (!state.negocio || force) state.negocio = await api('/api/admin/ajustes');
+  return state.negocio;
+}
+
+let printing = false;
+async function autoPrint() {
+  const cfg = printCfg();
+  if (!cfg.auto || printing) return;
+  printing = true;
+  try {
+    const nuevos = await api('/api/admin/pedidos?estado=nuevo&limit=50');
+    const pendientes = nuevos.filter((p) => !p.impreso_at).sort((a, b) => a.id - b.id);
+    if (!pendientes.length) return;
+    const neg = await negocio();
+    for (const p of pendientes) {
+      // El servidor "aparta" el pedido: si otro equipo ya lo imprimió, aquí no sale repetido.
+      const { imprimir } = await api(`/api/admin/pedidos/${p.id}/impreso`, { method: 'POST', body: { auto: true } });
+      if (imprimir) { await imprimirPedido(p, cfg.modo, neg); toast(`🖨️ Pedido #${p.id} enviado a la impresora`); }
+    }
+    state.refreshOrders?.();
+  } catch { /* se reintenta en el siguiente ciclo */ } finally { printing = false; }
+}
+
+function avisoEscritorio(title, body) {
+  if (!document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try { new Notification(title, { body, icon: '../assets/icon-192.png', tag: 'plebes-pedido', renotify: true }); } catch { /* sin avisos */ }
+}
+
+let wakeLock = null;
+async function keepAwake() {
+  if (!token || document.hidden || !('wakeLock' in navigator)) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch { /* el navegador no lo permitió */ }
+}
+
+const soloDigitos = (t) => String(t || '').replace(/\D/g, '');
+function waCliente(p, neg) {
+  let d = soloDigitos(p.cliente_telefono);
+  if (d.length === 10) d = `52${d}`;
+  if (d.length < 11) return null;
+  const nombre = String(p.cliente_nombre).split(/\s+/)[0];
+  const texto = `¡Hola ${nombre}! 🍔 Tu pedido #${p.id} de ${neg?.nombre || 'Los Plebes de la Once'} ya está LISTO. Pasa a recogerlo cuando gustes.`
+    + (p.codigo ? `\nSíguelo aquí: ${location.origin}/pedido/?c=${p.codigo}` : '');
+  return `https://wa.me/${d}?text=${encodeURIComponent(texto)}`;
+}
+
+const CHROME = '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"';
+function configurarImpresora(onChange) {
+  const cfg = printCfg();
+  const auto = h('input', { type: 'checkbox', checked: cfg.auto });
+  const modo = h('select', { class: 'sel' }, ...Object.entries(MODOS).map(([k, l]) => h('option', { value: k, selected: cfg.modo === k }, l)));
+  const guardar = () => { savePrintCfg({ auto: auto.checked, modo: modo.value }); onChange?.(); if (auto.checked) autoPrint(); };
+  auto.addEventListener('change', guardar); modo.addEventListener('change', guardar);
+  const atajo = `${CHROME} --kiosk-printing --app=${location.origin}/admin/`;
+  const notifBtn = 'Notification' in window && Notification.permission !== 'granted'
+    ? h('button', { class: 'btn sm rp', type: 'button', onclick: async (e) => {
+      const r = await Notification.requestPermission();
+      toast(r === 'granted' ? 'Avisos de escritorio activados ✓' : 'El navegador bloqueó los avisos');
+      if (r === 'granted') e.currentTarget.remove();
+    } }, '🔔 Activar avisos de escritorio') : null;
+  const instalar = state.installPrompt ? h('button', { class: 'btn sm rp', type: 'button', onclick: async (e) => {
+    const pr = state.installPrompt; state.installPrompt = null; e.currentTarget.remove();
+    pr.prompt(); await pr.userChoice.catch(() => {});
+  } }, '⬇️ Instalar el panel como app') : null;
+  modal('🖨️ Impresora de tickets (80 mm)', h('div', { class: 'form printcfg' },
+    h('label', { class: 'sw' }, auto, 'Imprimir automáticamente cada pedido nuevo en este equipo'),
+    h('span', { class: 'help muted' }, 'Actívalo solo en la PC que tiene la impresora conectada. Cada pedido sale una sola vez aunque tengas el panel abierto en varios equipos.'),
+    field('¿Qué imprimir?', modo),
+    h('div', { class: 'tools' },
+      h('button', { class: 'btn sm primary rp', type: 'button', onclick: async () => imprimirPrueba(await negocio().catch(() => ({}))) }, 'Imprimir prueba'),
+      notifBtn, instalar),
+    h('details', { class: 'howto' },
+      h('summary', {}, 'Cómo dejar la PC imprimiendo sola (sin ventana de impresión)'),
+      h('ol', {},
+        h('li', {}, 'Conecta la impresora térmica por USB, instala su controlador y ponla como ', h('b', {}, 'impresora predeterminada'), ' de Windows. En sus preferencias elige papel de 80 mm (rollo).'),
+        h('li', {}, 'Crea un acceso directo en el escritorio con este destino (cópialo y pégalo):', h('code', { class: 'url' }, atajo),
+          h('button', { class: 'btn sm rp', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(atajo); toast('Copiado ✓'); } catch { toast(atajo); } } }, 'Copiar')),
+        h('li', {}, 'Cierra todas las ventanas de Chrome y abre el panel desde ese acceso directo. Entra con "Mantener la sesión en este equipo".'),
+        h('li', {}, 'Activa arriba la impresión automática y pulsa "Imprimir prueba". La primera vez, si sale con márgenes, imprime una prueba sin el acceso directo y en "Más opciones" elige márgenes Ninguno, escala 100% y sin encabezados: Chrome lo recuerda.'),
+        h('li', {}, 'Deja el panel abierto y a la vista: los pedidos nuevos suenan, se imprimen solos y la pantalla no se apaga. Si lo minimizas, Chrome lo revisa más lento y un pedido puede tardar hasta 1 minuto en imprimirse.')))),
+  (close) => [h('button', { class: 'btn primary', type: 'button', onclick: close }, 'Listo')]);
+}
+
 /* ---------- Pedidos ---------- */
 const SIGUIENTE = { nuevo: ['preparando', 'Preparar'], preparando: ['listo', 'Marcar listo'], listo: ['entregado', 'Entregado'] };
 const PRIO = { nuevo: 0, preparando: 1, listo: 2 };
@@ -204,7 +296,22 @@ function hace(iso) {
   if (hr < 24) return `hace ${hr} h`;
   return new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
-setInterval(() => document.querySelectorAll('time[data-ts]').forEach((t) => { t.textContent = hace(t.dataset.ts); }), 30000);
+const minsDesde = (iso, hasta = Date.now()) => Math.max(0, Math.round((new Date(hasta) - new Date(iso)) / 60000));
+const avisadosTarde = new Set();
+/** Marca en rojo los pedidos que pasaron el tiempo estimado y suena una vez por cada uno. */
+function marcarAtrasos() {
+  const lim = Number(state.negocio?.pedido_minutos) || 20;
+  document.querySelectorAll('.order[data-ts]').forEach((o) => {
+    const activo = o.dataset.estado === 'nuevo' || o.dataset.estado === 'preparando';
+    const m = minsDesde(o.dataset.ts);
+    const tarde = activo && m >= lim;
+    o.classList.toggle('late', tarde);
+    const t = o.querySelector('.o-age');
+    if (t && activo) t.textContent = `⏱ ${m} min${tarde ? ' · atrasado' : ''}`;
+    if (tarde && !avisadosTarde.has(o.dataset.id)) { avisadosTarde.add(o.dataset.id); beep(); toast(`⏰ El pedido #${o.dataset.id} lleva ${m} min`, 'error'); }
+  });
+}
+setInterval(() => { document.querySelectorAll('time[data-ts]').forEach((t) => { t.textContent = hace(t.dataset.ts); }); marcarAtrasos(); }, 30000);
 
 async function viewPedidos(pane) {
   let filtro = 'activos';
@@ -216,7 +323,7 @@ async function viewPedidos(pane) {
   const stat = (cls, n, label) => h('div', { class: `stat ${cls}` }, h('b', {}, n), h('span', {}, label));
 
   async function draw() {
-    const [res, pedidos] = await Promise.all([api('/api/admin/pedidos/resumen'), api(`/api/admin/pedidos?estado=${filtro}&limit=100`)]);
+    const [res, pedidos] = await Promise.all([api('/api/admin/pedidos/resumen'), api(`/api/admin/pedidos?estado=${filtro}&limit=100`), negocio().catch(() => null)]);
     stats.replaceChildren(
       stat(`s-new${res.nuevos ? ' pulse' : ''}`, String(res.nuevos), 'Nuevos'),
       stat('s-prep', String(res.preparando), 'En preparación'),
@@ -231,6 +338,17 @@ async function viewPedidos(pane) {
     known = new Set([...(known || []), ...sorted.map((p) => p.id)]);
     list.replaceChildren(...(sorted.length ? sorted.map((p) => orderCard(p, fresh.has(p.id)))
       : [h('div', { class: 'empty' }, icon('receipt'), h('p', {}, filtro === 'historial' ? 'Aún no hay pedidos entregados o cancelados.' : 'No hay pedidos en esta sección.'))]));
+    marcarAtrasos();
+  }
+
+  async function imprimir(p, btn) {
+    btn.disabled = true;
+    try {
+      const neg = await negocio();
+      await api(`/api/admin/pedidos/${p.id}/impreso`, { method: 'POST', body: {} });
+      await imprimirPedido(p, printCfg().modo, neg, { re: !!p.impreso_at });
+      await draw();
+    } catch (e) { fail(e); } finally { btn.disabled = false; }
   }
 
   async function mover(p, estado, btn) {
@@ -242,19 +360,32 @@ async function viewPedidos(pane) {
   function orderCard(p, isFresh) {
     const next = SIGUIENTE[p.estado];
     const tel = (p.cliente_telefono || '').replace(/[^+\d]/g, '');
-    return h('article', { class: `order ${p.estado}${isFresh ? ' fresh' : ''}`, dataset: { id: p.id } },
+    const activo = p.estado === 'nuevo' || p.estado === 'preparando';
+    const wa = p.estado === 'listo' ? waCliente(p, state.negocio) : null;
+    const hora = (iso) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+    const resumenTiempo = p.listo_at ? `Listo en ${minsDesde(p.created_at, p.listo_at)} min`
+      + (p.entregado_at ? ` · entregado ${hora(p.entregado_at)}` : '') : null;
+    return h('article', { class: `order ${p.estado}${isFresh ? ' fresh' : ''}`, dataset: { id: p.id, ts: p.created_at, estado: p.estado } },
       h('div', { class: 'o-head' },
         h('div', {}, h('h3', {}, h('span', {}, `#${p.id}`), ` ${p.cliente_nombre}`),
           h('div', { class: 'o-meta' }, h('time', { dataset: { ts: p.created_at } }, hace(p.created_at)),
             h('span', {}, p.tipo === 'llevar' ? '🥡 Para llevar' : '🍽️ Comer aquí'),
-            tel ? h('a', { href: `tel:${tel}` }, p.cliente_telefono) : null)),
+            tel ? h('a', { href: `tel:${tel}` }, p.cliente_telefono) : null,
+            p.socio_codigo ? h('span', { class: 'o-socio' }, `👑 ${p.socio_codigo}`) : null)),
         h('span', { class: `chip-s ${p.estado}` }, p.estado)),
+      h('div', { class: 'o-flags' },
+        activo ? h('span', { class: 'o-age' }, `⏱ ${minsDesde(p.created_at)} min`) : null,
+        resumenTiempo ? h('span', { class: 'o-dur' }, `⏱ ${resumenTiempo}`) : null,
+        h('span', { class: `o-print${p.impreso_at ? ' ok' : ''}` }, p.impreso_at ? `🖨️ Impreso ${hora(p.impreso_at)}` : '🖨️ Sin imprimir')),
       h('ul', { class: 'o-items' }, ...p.items.map((i) => h('li', {},
         h('span', {}, h('span', { class: 'q' }, `${i.cantidad}×`), i.nombre, i.nota ? h('small', {}, i.nota) : null),
         h('span', {}, money(i.cantidad * i.precio_unitario))))),
       p.notas ? h('div', { class: 'o-note' }, p.notas) : null,
+      wa ? h('a', { class: 'btn wa-btn rp', href: wa, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp'), 'Avisar por WhatsApp que está listo') : null,
       h('div', { class: 'o-foot' }, h('span', { class: 'o-total' }, money(p.total)),
         h('div', { class: 'o-acts' },
+          h('button', { class: 'btn sm rp', type: 'button', 'aria-label': `${p.impreso_at ? 'Reimprimir' : 'Imprimir'} pedido #${p.id}`,
+            onclick: (e) => imprimir(p, e.currentTarget) }, p.impreso_at ? 'Reimprimir' : 'Imprimir'),
           ['nuevo', 'preparando', 'listo'].includes(p.estado) ? h('button', { class: 'btn danger sm', type: 'button', onclick: async (e) => {
             if (await ask(`¿Cancelar el pedido #${p.id}?`, 'El cliente no recibirá aviso automático. Avísale por teléfono o WhatsApp si es necesario.', 'Sí, cancelar')) mover(p, 'cancelado', e.target);
           } }, 'Cancelar') : null,
@@ -263,7 +394,15 @@ async function viewPedidos(pane) {
   }
 
   state.refreshOrders = () => draw().catch(() => {});
-  pane.replaceChildren(h('div', { class: 'pane-head' }, h('h2', {}, 'Pedidos'), h('span', { class: 'muted' }, 'Se actualiza solo cada 10 segundos')), stats, tabs, list);
+  const printBtn = h('button', { class: 'btn sm rp printpill', type: 'button', onclick: () => configurarImpresora(pintarImpresora) });
+  const pintarImpresora = () => {
+    const c = printCfg();
+    printBtn.classList.toggle('on', c.auto);
+    printBtn.textContent = c.auto ? '🖨️ Impresión automática: activa' : '🖨️ Impresora: manual';
+  };
+  pintarImpresora();
+  pane.replaceChildren(h('div', { class: 'pane-head' }, h('h2', {}, 'Pedidos'),
+    h('div', { class: 'tools' }, h('span', { class: 'muted' }, 'Se actualiza solo cada 10 segundos'), printBtn)), stats, tabs, list);
   await draw();
 }
 
@@ -585,13 +724,15 @@ async function viewAjustes(pane) {
     body.pedidos_activos = form.elements.pedidos_activos.checked;
     body.club_activo = form.elements.club_activo.checked;
     save.disabled = true;
-    try { await api('/api/admin/ajustes', { method: 'PUT', body }); toast('Ajustes guardados ✓'); } catch (ex) { showErr(err, ex.message); }
+    try { state.negocio = await api('/api/admin/ajustes', { method: 'PUT', body }); toast('Ajustes guardados ✓'); } catch (ex) { showErr(err, ex.message); }
     save.disabled = false;
   } },
     h('div', { class: 'row2' },
       h('section', { class: 'card form' }, h('h3', {}, 'Pedidos en línea'),
         h('label', { class: 'sw' }, h('input', { type: 'checkbox', name: 'pedidos_activos', checked: s.pedidos_activos }), 'Recibir pedidos desde el menú'),
-        h('span', { class: 'help muted' }, 'Apágalo cuando estén cerrados o saturados: el menú se sigue viendo, pero sin botón de agregar.')),
+        h('span', { class: 'help muted' }, 'Apágalo cuando estén cerrados o saturados: el menú se sigue viendo, pero sin botón de agregar.'),
+        field('Tiempo estimado de preparación (minutos)', inp('pedido_minutos', { type: 'number', min: 1, max: 240, step: 1, inputMode: 'numeric' }),
+          'El cliente ve esta hora estimada al seguir su pedido; en el panel se marca en rojo y suena si se pasa.')),
       h('section', { class: 'card form' }, h('h3', {}, 'Contacto'),
         field('Teléfono (se muestra)', inp('telefono', { maxLength: 25, type: 'tel' })),
         field('WhatsApp para pedidos', inp('whatsapp', { inputMode: 'numeric', placeholder: '526862029161' }), 'Solo números, con lada de país. Ahí llegan los pedidos.'))),
@@ -707,7 +848,9 @@ async function viewCuenta(pane) {
 
 /* ---------- Inicio ---------- */
 ripples();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); keepAwake(); } });
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); state.installPrompt = e; });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 addEventListener('online', () => { setOnline(true); poll(); });
 addEventListener('offline', () => setOnline(false));
 if (token) renderShell(); else renderLogin();

@@ -1,4 +1,4 @@
-import { h, api, ApiError, club, loadSettings, money, telHref, waHref, linkOrSoon } from './lib.js';
+import { h, api, ApiError, club, loadSettings, money, telHref, waHref, linkOrSoon, trackedOrders } from './lib.js';
 import { icon } from './icons.js';
 import { embers, ripples, closeDialog, fly } from './fx.js';
 
@@ -224,15 +224,19 @@ async function submit(e) {
 function showDone(r) {
   const sheet = $('sheet');
   const wa = r.whatsapp_url;
+  const seguir = r.codigo ? `../pedido/?c=${encodeURIComponent(r.codigo)}` : null;
+  if (r.codigo) { trackedOrders.add(r.codigo, r.folio); pintarSeguimiento(); }
   sheet.replaceChildren(h('div', { class: 'sheet-card done' },
     h('div', { class: 'check' }, icon('check')),
     h('h2', { id: 'sheet-title' }, '¡Pedido enviado!'),
     h('span', { class: 'folio' }, `Folio #${r.folio} · ${money(r.total)}`),
     r.puntos > 0 ? h('p', { class: 'club-won' }, `⭐ +${r.puntos} puntos se sumarán a tu tarjeta del club al entregar tu pedido`) : null,
-    h('p', {}, wa ? 'Abriremos WhatsApp para que nos mandes tu pedido y lo confirmemos.' : 'Recibimos tu pedido. Te confirmaremos por teléfono.'),
-    wa ? h('a', { class: 'btn-pill green rp', href: wa, target: '_blank', rel: 'noopener noreferrer' }, icon('waline'), 'Abrir WhatsApp') : null,
+    h('p', {}, seguir ? 'Ya llegó a la cocina. Síguelo en vivo y te avisamos cuando esté listo para recoger.'
+      : wa ? 'Abriremos WhatsApp para que nos mandes tu pedido y lo confirmemos.' : 'Recibimos tu pedido. Te confirmaremos por teléfono.'),
+    seguir ? h('a', { class: 'btn-pill primary rp', href: seguir }, '🔥 Seguir mi pedido en vivo') : null,
+    wa ? h('a', { class: 'btn-pill green rp', href: wa, target: '_blank', rel: 'noopener noreferrer' }, icon('waline'), seguir ? 'Enviarlo también por WhatsApp' : 'Abrir WhatsApp') : null,
     h('button', { class: 'btn-pill rp', type: 'button', onclick: closeSheet }, 'Seguir viendo el menú')));
-  if (wa) redirectTimer = setTimeout(() => { if (sheet.open) location.href = wa; }, 1800);
+  if (wa && !seguir) redirectTimer = setTimeout(() => { if (sheet.open) location.href = wa; }, 1800);
 }
 
 /* ---------- Carga ---------- */
@@ -255,6 +259,7 @@ async function init() {
   live.textContent = settings.pedidos_activos ? 'Pedidos en línea' : 'Solo consulta';
   live.classList.toggle('off', !settings.pedidos_activos);
   clubChip();
+  pintarSeguimiento();
   if (!settings.pedidos_activos) {
     $('notice').replaceChildren(h('p', { class: 'notice' }, 'Por ahora no recibimos pedidos en línea. Puedes ver el menú y llamarnos.'));
   }
@@ -268,6 +273,16 @@ async function init() {
       h('div', { class: 'actions' }, h('button', { class: 'btn-pill rp', type: 'button', onclick: () => location.reload() }, 'Reintentar')),
       contactActions()));
   }
+}
+
+/* Aviso con el pedido en curso para volver a su seguimiento. */
+function pintarSeguimiento() {
+  const o = trackedOrders.active();
+  let el = $('trackpill');
+  if (!o) { el?.remove(); return; }
+  if (!el) { el = h('a', { class: 'trackpill rp', id: 'trackpill' }); $('menu').before(el); }
+  el.href = `../pedido/?c=${encodeURIComponent(o.codigo)}`;
+  el.replaceChildren(h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, `Tu pedido #${o.folio}`), ' · toca para ver cómo va'), icon('chevron'));
 }
 
 /* Chip del club en el encabezado: puntos del socio o invitación a unirse. */

@@ -10,9 +10,10 @@ Pensado para móvil; el panel también se usa cómodo en escritorio.
 |---|---|---|
 | **Tarjeta** | `/` | Réplica animada del diseño: logo neón, redes, menú, llamar, WhatsApp, cómo llegar, guardar contacto (.vcf) y compartir. Todos los iconos de redes se ven siempre; los que aún no tienen enlace avisan "estará disponible muy pronto" al tocarlos. Funciona aunque el backend esté caído. |
 | **Menú** | `/menu/` | Categorías, fotos, precios, "agotado", carrito con notas, pedido para llevar o comer aquí, confirmación y envío a WhatsApp. |
+| **Seguimiento** | `/pedido/?c=…` | El cliente ve su pedido en vivo (recibido, preparando, listo para recoger, entregado), con hora estimada y aviso cuando está listo. |
 | **Reseñas** | `/resenas/` | El cliente califica de 1 a 5 estrellas. **4-5★** → se le lleva directo al enlace de Google de tu negocio; **1-3★** → formulario privado de retroalimentación. |
 | **Club** | `/club/` | Club de lealtad: registro rápido, tarjeta de socio con QR y nivel, puntos, premios para canjear con código y avisos (ver abajo). |
-| **Panel** | `/admin/` | Pedidos en vivo (aviso con sonido, estados, historial, ventas de hoy), platillos con fotos, categorías, ajustes del negocio, **código QR y enlace para el NFC**, cambio de contraseña, y la pestaña **Reseñas** (métricas, mensajes de retroalimentación con fecha y contacto, estado "atendida"). |
+| **Panel** | `/admin/` | App instalable. Pedidos en vivo (aviso con sonido, **impresión automática de comanda y ticket de 80 mm**, estados, alerta de pedidos atrasados, aviso al cliente por WhatsApp, historial con tiempos, ventas de hoy), platillos con fotos, categorías, ajustes del negocio, **código QR y enlace para el NFC**, cambio de contraseña, y la pestaña **Reseñas** (métricas, mensajes de retroalimentación con fecha y contacto, estado "atendida"). |
 
 ## Piezas (cada una se despliega por separado)
 
@@ -121,10 +122,23 @@ Página para clientes en **`/club/`** (enlazada desde la tarjeta y el menú) y p
 
 ## Cómo funciona un pedido
 1. El cliente arma el carrito en `/menu/` (se guarda en su navegador).
-2. Al enviar, el backend **recalcula los precios desde la base de datos** (nunca confía en el cliente), guarda el pedido y devuelve un enlace `wa.me` con el mensaje ya escrito.
-3. Se abre WhatsApp hacia el número del negocio. El panel muestra el pedido y permite pasarlo a *preparando → listo → entregado* o cancelarlo.
+2. Al enviar, el backend **recalcula los precios desde la base de datos** (nunca confía en el cliente) y guarda el pedido con un código secreto de seguimiento.
+3. El cliente ve **"Seguir mi pedido en vivo"** (`/pedido/?c=…`): pasos Recibido → En preparación → Listo para recoger → Entregado, hora estimada, y aviso con sonido, vibración y confeti cuando está listo. Si regresa al menú, ve su pedido en curso arriba. Si quiere, también puede mandarlo por WhatsApp.
+4. En el panel suena el aviso y, en la PC de caja con impresión automática, **sale solo la comanda de cocina y el ticket del cliente** (80 mm, con QR de seguimiento).
+5. El equipo lo pasa a *preparando → listo → entregado* (o lo cancela). Con "listo" aparece **"Avisar por WhatsApp"**, que abre el chat del cliente con el mensaje escrito. Si un pedido pasa del tiempo estimado (Ajustes → Pedidos en línea), se marca en rojo y suena.
+6. Al entregar, los socios del club reciben sus puntos. El historial muestra cuánto tardó cada pedido.
 
-No hay pagos en línea: el cliente paga al recibir.
+No hay pagos en línea: el cliente paga al recoger.
+
+### PC de caja con impresora térmica USB (80 mm)
+1. Instala el controlador de la impresora y ponla como **predeterminada** en Windows, con papel de 80 mm.
+2. Crea un acceso directo de Chrome con destino:
+   `"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing --app=https://tudominio.com/admin/`
+   (`--kiosk-printing` imprime directo, sin ventana de impresión).
+3. Abre el panel desde ese acceso directo, entra marcando **"Mantener la sesión en este equipo"** y en Pedidos → **Impresora** activa la impresión automática y pulsa *Imprimir prueba*.
+4. Deja el panel abierto y a la vista (minimizado, Chrome lo revisa más lento y un pedido puede tardar hasta 1 minuto). Cada pedido se imprime **una sola vez** aunque el panel esté abierto en varios equipos; cualquier pedido se puede reimprimir con un botón.
+
+El panel también se puede **instalar como app** (Chrome → icono de instalar en la barra de direcciones) y mantiene la pantalla encendida mientras está abierto. Para no tener que volver a entrar cada 8 horas en la PC de caja, sube `JWT_TTL` en el backend (por ejemplo `7d`).
 
 ## Seguridad
 - Contraseñas con scrypt; sesiones JWT de 8 h. Solo los intentos de login **fallidos** cuentan para el límite (10 cada 15 min por IP); los pedidos también tienen límite por IP.

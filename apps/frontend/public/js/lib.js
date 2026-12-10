@@ -129,3 +129,18 @@ export const club = {
   clear() { try { localStorage.removeItem(CLUB_KEY); } catch { /* ignorar */ } },
   get token() { return club.get()?.token || null; },
 };
+
+/* ---------- Pedidos que el cliente sigue desde este celular ---------- */
+const ORD_KEY = 'plebes_pedidos_v1';
+const FINAL = ['entregado', 'cancelado'];
+const readOrders = () => {
+  try { return (JSON.parse(localStorage.getItem(ORD_KEY)) || []).filter((o) => Date.now() - o.at < 24 * 3600e3); } catch { return []; }
+};
+const writeOrders = (l) => { try { localStorage.setItem(ORD_KEY, JSON.stringify(l.slice(0, 5))); } catch { /* sin almacenamiento */ } };
+export const trackedOrders = {
+  add(codigo, folio) { writeOrders([{ codigo, folio, estado: 'nuevo', at: Date.now() }, ...readOrders().filter((o) => o.codigo !== codigo)]); },
+  update(codigo, estado) { writeOrders(readOrders().map((o) => (o.codigo === codigo ? { ...o, estado } : o))); },
+  remove(codigo) { writeOrders(readOrders().filter((o) => o.codigo !== codigo)); },
+  /** El pedido más reciente que todavía no se entrega (últimas 12 horas). */
+  active() { return readOrders().find((o) => !FINAL.includes(o.estado) && Date.now() - o.at < 12 * 3600e3) || null; },
+};
